@@ -11,7 +11,7 @@
 
 use crate::model::{AppData, Student};
 use rust_xlsxwriter::{
-    Color, DataValidation, DataValidationErrorStyle, DataValidationRule, Format, FormatAlign, FormatBorder, Workbook,
+    Color, DataValidation, DataValidationErrorStyle, DataValidationRule, Format, FormatAlign, FormatBorder, Formula, Workbook,
     Worksheet, XlsxError,
 };
 use serde::{Deserialize, Serialize};
@@ -359,14 +359,29 @@ fn build(wb: &mut Workbook, data: &AppData, req: &TemplateRequest) -> Result<Tem
             ws.add_data_validation(1, 2, 1, 4, &hint).map_err(xerr)?;
         }
         TemplateKind::Projects => {
+            // Boleh kode predikat (EE/ME/AE/BE atau huruf awalnya) ATAU angka 0–100: tanpa daftar
+            // pilihan, supaya guru yang menilai dengan angka tidak mendapat peringatan.
             let mut bands = data.settings.grading.bands.clone();
             bands.sort_by(|x, y| y.min.partial_cmp(&x.min).unwrap_or(std::cmp::Ordering::Equal));
-            let codes: Vec<String> = bands.into_iter().map(|b| b.code).collect();
+            let codes: Vec<String> = bands.iter().map(|b| b.code.to_uppercase()).collect();
+            let mut accepted = codes.clone();
+            for c in &codes {
+                let first_letter: String = c.chars().take(1).collect();
+                if codes.iter().filter(|x| x.starts_with(&first_letter)).count() == 1 && !accepted.contains(&first_letter) {
+                    accepted.push(first_letter);
+                }
+            }
+            let cell = rust_xlsxwriter::utility::row_col_to_cell(first, c0);
+            let text_ok: Vec<String> = accepted.iter().map(|a| format!("UPPER(TRIM({cell}))=\"{}\"", a.replace('"', ""))).collect();
+            let formula = format!("=OR(AND(ISNUMBER({cell}),{cell}>=0,{cell}<=100),{})", text_ok.join(","));
             let v = DataValidation::new()
-                .allow_list_strings(&codes)
+                .allow_custom(Formula::new(formula))
+                .set_input_title("Nilai proyek")
+                .map_err(xerr)?
+                .set_input_message(format!("Isi {} atau angka 0–100, mis. 92.", codes.join(" / ")))
                 .map_err(xerr)?
                 .set_error_style(DataValidationErrorStyle::Warning)
-                .set_error_message(format!("Isi {} (boleh huruf awalnya saja) atau angka 0–100. Klik Yes kalau isiannya angka.", codes.join(" / ")))
+                .set_error_message(format!("Isi {} (boleh huruf awalnya saja) atau angka 0–100.", codes.join(" / ")))
                 .map_err(xerr)?;
             ws.add_data_validation(first, c0, last, c0 + 1, &v).map_err(xerr)?;
         }

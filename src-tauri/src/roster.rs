@@ -314,7 +314,7 @@ mod tests {
     fn sample() -> AppData {
         let mut d = AppData::default();
         let mut a = Student { id: "a".into(), order: Some(1), name: "Ayu".into(), nis: "101".into(), class_name: "VII-1".into(), ..Default::default() };
-        a.scores.insert("IPA".into(), ScoreEntry { ph: Some(90.0), pts: Some(92.0), manual: None });
+        a.scores.insert("IPA".into(), ScoreEntry { ph: Some(90.0), pts: Some(92.0), manual: None, sas: None });
         let b = Student { id: "b".into(), order: Some(2), name: "Bagus".into(), nis: "102".into(), nisn: "0012345678".into(), class_name: "VII-1".into(), ..Default::default() };
         let c = Student { id: "c".into(), order: Some(1), name: "Citra".into(), nis: "201".into(), class_name: "VII-2".into(), ..Default::default() };
         d.students = vec![a, b, c];

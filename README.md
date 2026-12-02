@@ -121,7 +121,13 @@ dan tab Nilai proyek), opsional dengan daftar siswa sudah tercantum. Kode: `src-
 - Nilai akhir = 50% PH + 50% PTS, lalu dibulatkan (85,5 → 86).
 - Nama nilai kedua bisa diganti per jenjang di **Pengaturan → Rumus & predikat → Nilai kedua**
   (PTS / STS / SAS / PAS), mis. SD yang tidak melaksanakan PTS memakai **SAS**. Tabel nilai, leger,
-  dan template Excel ikut memakai nama itu; kolom SAS di file Excel dibaca sebagai nilai kedua.
+  dan template Excel ikut memakai nama itu. Nilai tengah semester (PTS/STS) dan akhir semester
+  (SAS/PAS) **disimpan terpisah**: mengganti PTS → PAS membuat kolomnya kosong sampai nilai PAS diisi
+  atau diimpor (nilai PTS tetap tersimpan dan muncul lagi kalau diganti kembali ke PTS). Kolom PTS
+  dan SAS di file Excel masing-masing masuk ke tempatnya; kolom "PTS / SAS" di template baku masuk
+  ke nilai kedua yang sedang dipakai.
+- Nilai proyek boleh ditulis EE/ME/AE/BE, huruf awalnya, atau angka 0–100; angka dijadikan predikat
+  dengan rentang yang sama (mis. 92 → ME).
 - Predikat ditentukan dari **batas bawah**, jadi tidak ada nilai yang "jatuh di celah".
 - Nilai **di bawah 80** tetap dicetak BE, tetapi ditandai di aplikasi karena aturannya belum ditentukan.
 - Rentang predikat dicetak sebagai keterangan di bawah bagian 3 rapor.

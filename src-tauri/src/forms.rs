@@ -881,7 +881,7 @@ pub fn import_form(data: &mut AppData, path: &Path) -> Result<FormImportReport, 
             }
             for (k, sc) in &sn.scores {
                 let cur = student.scores.entry(k.clone()).or_default();
-                for (src_val, dst_slot) in [(sc.ph, &mut cur.ph), (sc.pts, &mut cur.pts), (sc.manual, &mut cur.manual)] {
+                for (src_val, dst_slot) in [(sc.ph, &mut cur.ph), (sc.pts, &mut cur.pts), (sc.sas, &mut cur.sas), (sc.manual, &mut cur.manual)] {
                     if let (Some(v), None) = (src_val, *dst_slot) {
                         rep.values_set += 1;
                         rep.changed += 1;
@@ -1284,7 +1284,7 @@ mod tests {
         guru1.students[0].nisn = "0012345678".into();
         guru1.students[0].gender = "P".into();
         guru1.students[0].atl.insert("caring".into(), RatingEntry { grade: "EE".into(), indicator: "Khusus Dewi".into() });
-        guru1.students[0].scores.insert("IPA".into(), ScoreEntry { ph: Some(90.0), pts: Some(94.0), manual: None });
+        guru1.students[0].scores.insert("IPA".into(), ScoreEntry { ph: Some(90.0), pts: Some(94.0), manual: None, sas: None });
         guru1.students[0].projects.push(ProjectEntry {
             project_id: "p1".into(),
             understanding: "92".into(),
@@ -1458,7 +1458,7 @@ mod tests {
     fn facilitator_form_has_no_full_copy_and_does_not_add_students() {
         use crate::model::ScoreEntry;
         let mut d = sample();
-        d.students[0].scores.insert("IPA".into(), ScoreEntry { ph: Some(77.0), pts: Some(81.0), manual: None });
+        d.students[0].scores.insert("IPA".into(), ScoreEntry { ph: Some(77.0), pts: Some(81.0), manual: None, sas: None });
         d.students[0].nisn = "0099887766".into();
         let req = FormRequest { classes: vec!["IX-1".into()], include_atl: true, ..Default::default() };
         let path = tmp("no-snapshot");
@@ -1492,7 +1492,7 @@ mod tests {
         use crate::model::ScoreEntry;
         // Senin: form pindah-data dibuat (IPA PH 70, ATL caring ME, proyek p1 understanding AE)
         let mut monday = sample();
-        monday.students[0].scores.insert("IPA".into(), ScoreEntry { ph: Some(70.0), pts: None, manual: None });
+        monday.students[0].scores.insert("IPA".into(), ScoreEntry { ph: Some(70.0), pts: None, manual: None, sas: None });
         monday.students[0].atl.insert("caring".into(), RatingEntry { grade: "ME".into(), indicator: String::new() });
         monday.students[0].projects.push(ProjectEntry { project_id: "p1".into(), understanding: "AE".into(), ..Default::default() });
         // kolom yang tampil hanya kehadiran; ATL, nilai, dan proyek hanya ada di salinan

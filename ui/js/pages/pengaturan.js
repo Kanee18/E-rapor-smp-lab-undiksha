@@ -436,7 +436,7 @@ export async function render(ctx) {
           h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Nilai kedua'),
             h('select', { onchange: (e) => { d.grading.second_label = e.target.value; secondLbl.textContent = `Bobot ${e.target.value} (%)`; markDirty(); } },
               SECOND_LABELS.map(([v, t]) => h('option', { value: v, selected: second === v }, t))),
-            h('span', { class: 'hint' }, 'SD yang tidak melaksanakan PTS memilih SAS. Namanya dipakai di tabel nilai, leger, dan template Excel.')),
+            h('span', { class: 'hint' }, 'SD yang tidak melaksanakan PTS memilih SAS. Nilai PTS/STS dan SAS/PAS disimpan terpisah: setelah diganti, kolomnya kosong sampai nilai SAS/PAS diisi atau diimpor.')),
           num('Bobot PH (%)', d.grading, 'weight_ph', updateSum),
           secondWeight),
         h('div', { style: { margin: '-8px 0 12px' } }, check('Bulatkan nilai akhir (85,5 → 86)', d.grading, 'round_final')),

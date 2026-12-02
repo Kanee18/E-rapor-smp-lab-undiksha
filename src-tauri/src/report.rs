@@ -307,7 +307,7 @@ mod tests {
             class_name: "IX-1".into(),
             ..Default::default()
         };
-        s.scores.insert("IPA".into(), ScoreEntry { ph: Some(95.0), pts: Some(97.0), manual: None });
+        s.scores.insert("IPA".into(), ScoreEntry { ph: Some(95.0), pts: Some(97.0), manual: None, sas: None });
         s.projects.push(ProjectEntry {
             project_id: "p1".into(),
             understanding: "ME".into(),

@@ -328,7 +328,7 @@ fn class_sheet(data: &AppData, class: &str, views: &[StudentView], f: &Formats) 
         let mut c = subj_start;
         for sv in &v.subjects {
             write_num(&mut ws, r, c, sv.ph, &f.int, &f.dec, &f.cell)?;
-            write_num(&mut ws, r, c + 1, sv.pts, &f.int, &f.dec, &f.cell)?;
+            write_num(&mut ws, r, c + 1, sv.second, &f.int, &f.dec, &f.cell)?;
             write_num(&mut ws, r, c + 2, sv.result.score, &f.int, &f.dec, &f.cell)?;
             write_mark(&mut ws, r, c + 3, &sv.result, f, &rk)?;
             c += 4;
@@ -369,7 +369,7 @@ fn class_sheet(data: &AppData, class: &str, views: &[StudentView], f: &Formats) 
     ws.write_string_with_format(avg_row, 1, "Rata-rata kelas", &f.avg_label)?;
     for (si, _) in st.subjects.iter().enumerate() {
         let c = subj_start + 4 * si as u16;
-        let pick: [fn(&crate::view::SubjectView) -> Option<f64>; 3] = [|s| s.ph, |s| s.pts, |s| s.result.score];
+        let pick: [fn(&crate::view::SubjectView) -> Option<f64>; 3] = [|s| s.ph, |s| s.second, |s| s.result.score];
         for (k, get) in pick.iter().enumerate() {
             let vals: Vec<f64> = views.iter().filter_map(|v| v.subjects.get(si)).filter_map(get).collect();
             let avg = (!vals.is_empty()).then(|| vals.iter().sum::<f64>() / vals.len() as f64);
@@ -561,12 +561,12 @@ mod tests {
     fn sample() -> AppData {
         let mut d = AppData::default();
         let mut a = Student { id: "1".into(), nis: "11".into(), name: "Made Dewi".into(), class_name: "IX-1".into(), gender: "P".into(), attendance: "98%".into(), ..Default::default() };
-        a.scores.insert("IPA".into(), ScoreEntry { ph: Some(95.0), pts: Some(97.0), manual: None }); // 96 EE
-        a.scores.insert("BINDO".into(), ScoreEntry { ph: Some(70.0), pts: Some(72.0), manual: None }); // 71 < 80
+        a.scores.insert("IPA".into(), ScoreEntry { ph: Some(95.0), pts: Some(97.0), manual: None, sas: None }); // 96 EE
+        a.scores.insert("BINDO".into(), ScoreEntry { ph: Some(70.0), pts: Some(72.0), manual: None, sas: None }); // 71 < 80
         a.atl.insert("caring".into(), RatingEntry { grade: "ME".into(), indicator: String::new() });
         a.projects.push(ProjectEntry { project_id: "p1".into(), understanding: "AE".into(), inquiry: "92".into(), narrative: "Ok.".into() });
         let mut b = Student { id: "2".into(), name: "Putu Arya".into(), class_name: "IX-2".into(), ..Default::default() };
-        b.scores.insert("IPA".into(), ScoreEntry { ph: Some(90.0), pts: Some(92.0), manual: None }); // 91 ME
+        b.scores.insert("IPA".into(), ScoreEntry { ph: Some(90.0), pts: Some(92.0), manual: None, sas: None }); // 91 ME
         d.students = vec![a, b];
         d
     }

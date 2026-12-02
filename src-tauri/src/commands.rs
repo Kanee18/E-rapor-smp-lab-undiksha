@@ -11,7 +11,7 @@ use crate::importer::{
     StudentImportReport,
 };
 use crate::model::{
-    canonical_key, class_sort_key, format_attendance_sia, AppData, ProjectEntry, RatingEntry, ScoreEntry, Settings,
+    canonical_key, class_sort_key, format_attendance_sia, AppData, ProjectEntry, RatingEntry, Settings,
     Student,
 };
 use crate::report;
@@ -400,7 +400,7 @@ pub fn set_score(
     id: String,
     key: String,
     ph: Option<f64>,
-    pts: Option<f64>,
+    second: Option<f64>,
     manual: Option<f64>,
 ) -> Result<StudentView, String> {
     validate_score(ph, "PH")?;
@@ -410,12 +410,16 @@ pub fn set_score(
         return Err("Sumber nilai mapel belum diatur di Pengaturan".into());
     }
     let mut store = lock(&state)?;
-    validate_score(pts, store.data.settings.grading.second())?;
+    let cfg = store.data.settings.grading.clone();
+    validate_score(second, cfg.second())?;
     let s = find_student(&mut store.data, &id)?;
-    if ph.is_none() && pts.is_none() && manual.is_none() {
+    // nilai kedua yang tidak sedang dipakai (mis. PTS saat Pengaturan = PAS) tetap disimpan
+    let e = s.scores.entry(ck.clone()).or_default();
+    e.ph = ph;
+    *e.second_mut(&cfg) = second;
+    e.manual = manual;
+    if e.is_empty() {
         s.scores.remove(&ck);
-    } else {
-        s.scores.insert(ck, ScoreEntry { ph, pts, manual });
     }
     let snapshot = s.clone();
     store.save()?;

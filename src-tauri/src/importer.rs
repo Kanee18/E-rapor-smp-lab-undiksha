@@ -293,8 +293,7 @@ pub fn read_students(path: &Path, sheet: &str) -> Result<Vec<StudentRow>, String
 enum Component {
     Ph,
     Pts,
-    /// Penilaian akhir semester (SAS / PAS): dipakai sebagai nilai kedua kalau di Pengaturan
-    /// nilai kedua bernama SAS/PAS (mis. SD yang tidak melaksanakan PTS); selain itu diabaikan.
+    /// Penilaian akhir semester (SAS / PAS), disimpan terpisah dari PTS.
     Sas,
 }
 
@@ -575,7 +574,6 @@ pub struct ScoreImportReport {
 /// Masukkan nilai ke siswa yang cocok. Sel kosong di file TIDAK menghapus nilai lama.
 pub fn apply_scores(data: &mut AppData, sheet: ScoreSheet, classes: &[String]) -> ScoreImportReport {
     let wanted = wanted_set(classes);
-    let end_of_term = data.settings.grading.second_is_end_of_term();
     let mut report = ScoreImportReport {
         subjects: sheet.subjects.clone(),
         ..Default::default()
@@ -623,8 +621,7 @@ pub fn apply_scores(data: &mut AppData, sheet: ScoreSheet, classes: &[String]) -
             }
             for s in row.scores {
                 let entry = student.scores.entry(canonical_key(&s.label)).or_default();
-                let second = if end_of_term { s.sas.or(s.pts) } else { s.pts };
-                for (val, slot) in [(s.ph, &mut entry.ph), (second, &mut entry.pts)] {
+                for (val, slot) in [(s.ph, &mut entry.ph), (s.pts, &mut entry.pts), (s.sas, &mut entry.sas)] {
                     match val {
                         Some(v) if (0.0..=100.0).contains(&v) => {
                             *slot = Some(v);
@@ -1148,7 +1145,7 @@ mod tests {
     }
 
     #[test]
-    fn recap_with_sas_row_fills_the_second_score_when_it_is_named_sas() {
+    fn recap_with_sas_row_is_stored_as_sas_not_pts() {
         let s = |v: &str| Data::String(v.into());
         let f = Data::Float;
         let e = Data::Empty;
@@ -1159,13 +1156,14 @@ mod tests {
             vec![f(1.0), s("MADE DEWI"), f(88.0), f(92.0)],
         ];
         let student = || crate::model::Student { id: "1".into(), name: "MADE DEWI".into(), class_name: "IV-A".into(), ..Default::default() };
-        let mut pts = AppData { students: vec![student()], ..Default::default() };
-        apply_scores(&mut pts, parse_scores(&grid).unwrap(), &["IV-A".into()]);
-        assert_eq!((pts.students[0].scores["IPA"].ph, pts.students[0].scores["IPA"].pts), (Some(88.0), None), "nilai kedua PTS: kolom SAS diabaikan");
-        let mut sas = AppData { students: vec![student()], ..Default::default() };
-        sas.settings.grading.second_label = "SAS".into();
-        apply_scores(&mut sas, parse_scores(&grid).unwrap(), &["IV-A".into()]);
-        assert_eq!(sas.students[0].scores["IPA"].pts, Some(92.0));
+        let mut d = AppData { students: vec![student()], ..Default::default() };
+        apply_scores(&mut d, parse_scores(&grid).unwrap(), &["IV-A".into()]);
+        let e = &d.students[0].scores["IPA"];
+        assert_eq!((e.ph, e.pts, e.sas), (Some(88.0), None, Some(92.0)));
+        // nilai kedua = PTS: SAS tersimpan tapi tidak dipakai; nilai kedua = SAS: dipakai
+        assert_eq!(e.second(&d.settings.grading), None);
+        d.settings.grading.second_label = "SAS".into();
+        assert_eq!(e.second(&d.settings.grading), Some(92.0));
     }
 
     #[test]

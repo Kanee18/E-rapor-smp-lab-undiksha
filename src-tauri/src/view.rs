@@ -12,7 +12,8 @@ pub struct SubjectView {
     pub name: String,
     pub source_key: String,
     pub ph: Option<f64>,
-    pub pts: Option<f64>,
+    /// Nilai kedua sesuai Pengaturan (PTS/STS atau SAS/PAS).
+    pub second: Option<f64>,
     pub manual: Option<f64>,
     pub result: Resolved,
     pub indicator: String,
@@ -112,7 +113,7 @@ pub fn student_view(s: &Student, settings: &Settings) -> StudentView {
                 name: cfg.name.clone(),
                 source_key: cfg.source_key.clone(),
                 ph: entry.and_then(|e| e.ph),
-                pts: entry.and_then(|e| e.pts),
+                second: entry.and_then(|e| e.second(g)),
                 manual: entry.and_then(|e| e.manual),
                 result,
                 indicator,
@@ -280,7 +281,7 @@ mod tests {
         for subj in &settings.subjects {
             s.scores.insert(
                 canonical_key(&subj.source_key),
-                ScoreEntry { ph: Some(92.0), pts: Some(94.0), manual: None },
+                ScoreEntry { ph: Some(92.0), pts: Some(94.0), manual: None, sas: None },
             );
         }
         for a in &settings.atl {

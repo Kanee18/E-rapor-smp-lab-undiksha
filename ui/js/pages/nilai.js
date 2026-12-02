@@ -68,7 +68,7 @@ function scoreCells(studentId, sv, rowIdx, colIdx, ranks, second) {
     },
   });
   const ph = mk(sv.ph, 'ph', 'PH');
-  const pts = mk(sv.pts, 'pts', second);
+  const pts = mk(sv.second, 'pts', second);
   const manual = mk(sv.manual, 'akhir', 'Nilai akhir');
   const stampCell = h('td', { class: 'c' }, stamp(sv.result, ranks));
   const paintFinal = () => {
@@ -87,7 +87,7 @@ function scoreCells(studentId, sv, rowIdx, colIdx, ranks, second) {
       toast('Nilai harus angka 0–100', 'error');
       return;
     }
-    const vals = [sv.ph, sv.pts, sv.manual];
+    const vals = [sv.ph, sv.second, sv.manual];
     vals[[ph, pts, manual].indexOf(e.target)] = changed;
     try {
       const view = await api.setScore(studentId, sv.source_key, vals[0], vals[1], vals[2]);

@@ -11,7 +11,7 @@
 //! - Sebelum data diganti (pulihkan / semester baru), data saat itu selalu
 //!   disalin dulu ke `backup/`.
 
-use crate::model::{AppData, DATA_VERSION};
+use crate::model::AppData;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -118,7 +118,7 @@ impl Store {
         let text = fs::read_to_string(&path).map_err(|e| format!("data.json tidak bisa dibaca: {e}"))?;
         match serde_json::from_str::<AppData>(&text) {
             Ok(mut data) => {
-                data.version = DATA_VERSION;
+                crate::model::migrate(&mut data);
                 if data.settings.logo.is_empty() {
                     data.settings.logo = crate::model::default_school_logo();
                 }
@@ -229,7 +229,7 @@ impl Store {
         incoming.meta.archived_at = None;
         // folder menentukan jenjang, bukan isi file
         incoming.meta.level = self.data.meta.level.clone();
-        incoming.version = DATA_VERSION;
+        crate::model::migrate(&mut incoming);
         self.data = incoming;
         self.save()?;
         Ok(safety)
@@ -337,7 +337,7 @@ mod tests {
 
     fn with_student(store: &mut Store) {
         let mut s = Student { id: "1".into(), name: "Made Dewi".into(), class_name: "IX-1".into(), attendance: "98%".into(), ..Default::default() };
-        s.scores.insert("IPA".into(), ScoreEntry { ph: Some(90.0), pts: Some(92.0), manual: None });
+        s.scores.insert("IPA".into(), ScoreEntry { ph: Some(90.0), pts: Some(92.0), manual: None, sas: None });
         s.atl.insert("caring".into(), RatingEntry { grade: "EE".into(), indicator: String::new() });
         store.data.students.push(s);
         store.save().unwrap();

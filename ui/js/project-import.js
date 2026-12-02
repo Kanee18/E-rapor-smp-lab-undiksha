@@ -1,7 +1,7 @@
 // Wizard impor nilai proyek dari file Excel guru:
 // pilih file → cek tebakan kolom + proyek + kelas → periksa (pratinjau perubahan) → terapkan.
 import { api } from './api.js';
-import { h, errorText, openModal, toast } from './dom.js';
+import { h, errorText, localGrade, openModal, toast } from './dom.js';
 
 const FIELDS = [
   ['name', 'Nama siswa', true],
@@ -81,17 +81,22 @@ export async function importProjectWizard(app, { projectId, cls, onDone }) {
       h('div', { class: 'grid-3' }, classes.map((c) => h('label', { class: 'check' },
         h('input', { type: 'checkbox', checked: chosen.has(c), onchange: (e) => (e.target.checked ? chosen.add(c) : chosen.delete(c)) }), c))));
 
+    // angka ditampilkan beserta predikat hasil konversinya, mis. "92 → ME"
+    const grade = (raw) => {
+      const res = localGrade(raw, settings.grading);
+      return res.fromNumber && res.code ? h('span', {}, raw, h('span', { class: 'muted' }, ` → ${res.code}`)) : val(raw);
+    };
     const table = h('div', { class: 'sheet scroll', style: { maxHeight: '240px' } }, h('table', { class: 'ledger' },
       h('thead', {}, h('tr', {}, ['Baris', 'Nama', 'Kelas', 'Understanding', 'Inquiry', 'Narasi'].map((t) => h('th', {}, t)))),
       h('tbody', {}, preview.rows.map((r) => h('tr', {},
         h('td', { class: 'tabular muted' }, r.row), h('td', { class: 'name' }, r.name), h('td', {}, val(r.class_name)),
-        h('td', {}, val(r.understanding)), h('td', {}, val(r.inquiry)),
+        h('td', {}, grade(r.understanding)), h('td', {}, grade(r.inquiry)),
         h('td', { class: 'small' }, val(r.narrative.length > 60 ? `${r.narrative.slice(0, 60)}…` : r.narrative)))))));
 
     modal.setBody(h('div', { class: 'stack' },
       h('p', { class: 'hint' }, 'File: ', h('b', {}, path)),
       sheetPicker,
-      h('p', { class: 'hint' }, 'Kolom ditebak otomatis dari judul dan isinya. Cek pratinjau; kalau ada kolom yang keliru, ganti pilihannya. Predikat boleh ditulis EE/ME/AE/BE, E/M/A/B, atau angka 0–100.'),
+      h('p', { class: 'hint' }, 'Kolom ditebak otomatis dari judul dan isinya. Cek pratinjau; kalau ada kolom yang keliru, ganti pilihannya. Predikat boleh ditulis EE/ME/AE/BE, E/M/A/B, atau angka 0–100 (angka otomatis dijadikan predikat sesuai rentang di Pengaturan).'),
       h('div', { class: 'map-grid' }, selects),
       projectField,
       h('div', {}, h('div', { class: 'eyebrow', style: { marginBottom: '8px' } },

@@ -10,7 +10,18 @@ const ID_FIELDS = [
   ['nis', 'NIS (opsional)', false],
   ['class', 'Kelas (opsional)', false],
 ];
-const parts = (app) => [['ph', 'PH'], ['pts', app.data.settings.grading.second_label || 'PTS'], ['final', 'Nilai akhir']];
+// PTS/STS (tengah semester) dan SAS/PAS (akhir semester) disimpan terpisah; yang dipakai rumus
+// mengikuti "Nilai kedua" di Pengaturan, yang lain tetap tersimpan.
+const parts = (app) => {
+  const second = app.data.settings.grading.second_label || 'PTS';
+  const end = ['SAS', 'PAS'].includes(second.toUpperCase());
+  return [
+    ['ph', 'PH'],
+    ['pts', end ? 'PTS (tidak dipakai rumus)' : second],
+    ['sas', end ? second : 'SAS (tidak dipakai rumus)'],
+    ['final', 'Nilai akhir'],
+  ];
+};
 
 /**
  * @param {object} app

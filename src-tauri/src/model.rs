@@ -7,7 +7,8 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub const DATA_VERSION: u32 = 1;
+/// 2: nilai akhir semester (SAS/PAS) disimpan terpisah dari PTS (`ScoreEntry::sas`).
+pub const DATA_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -407,10 +408,42 @@ pub struct Student {
 pub struct ScoreEntry {
     /// Nilai harian.
     pub ph: Option<f64>,
-    /// Nilai sumatif tengah semester.
+    /// Nilai tengah semester (PTS / STS).
     pub pts: Option<f64>,
-    /// Nilai akhir yang diisi manual; kalau ada, mengalahkan rumus PH/PTS.
+    /// Nilai akhir yang diisi manual; kalau ada, mengalahkan rumus PH + nilai kedua.
     pub manual: Option<f64>,
+    /// Nilai akhir semester (SAS / PAS). Disimpan terpisah dari PTS: mengganti "Nilai kedua" di
+    /// Pengaturan dari PTS ke PAS tidak memindahkan nilai PTS menjadi nilai PAS.
+    pub sas: Option<f64>,
+}
+
+impl ScoreEntry {
+    /// Nilai kedua yang dipakai rumus sesuai Pengaturan: PTS/STS atau SAS/PAS.
+    pub fn second(&self, cfg: &GradingConfig) -> Option<f64> {
+        if cfg.second_is_end_of_term() { self.sas } else { self.pts }
+    }
+
+    pub fn second_mut(&mut self, cfg: &GradingConfig) -> &mut Option<f64> {
+        if cfg.second_is_end_of_term() { &mut self.sas } else { &mut self.pts }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.ph.is_none() && self.pts.is_none() && self.sas.is_none() && self.manual.is_none()
+    }
+}
+
+/// Sesuaikan data dari versi lama. Dipanggil setiap data dibuka atau dipulihkan.
+pub fn migrate(data: &mut AppData) {
+    // Versi 1 menyimpan nilai kedua selalu di `pts`, apa pun namanya. Kalau namanya SAS/PAS,
+    // nilai itu memang nilai akhir semester → pindahkan ke `sas` supaya tetap tampil.
+    if data.version < 2 && data.settings.grading.second_is_end_of_term() {
+        for e in data.students.iter_mut().flat_map(|s| s.scores.values_mut()) {
+            if e.sas.is_none() {
+                e.sas = e.pts.take();
+            }
+        }
+    }
+    data.version = DATA_VERSION;
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -609,6 +642,36 @@ pub fn format_attendance_sia(s: Option<u32>, i: Option<u32>, a: Option<u32>, eff
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn data_v1(label: &str) -> AppData {
+        let mut d = AppData { version: 1, ..Default::default() };
+        d.settings.grading.second_label = label.into();
+        let mut s = Student { id: "1".into(), name: "A".into(), ..Default::default() };
+        s.scores.insert("IPA".into(), ScoreEntry { ph: Some(80.0), pts: Some(90.0), ..Default::default() });
+        d.students.push(s);
+        d
+    }
+
+    #[test]
+    fn old_sas_values_move_to_their_own_place() {
+        // versi 1 + nilai kedua bernama SAS: nilainya memang SAS → tetap tampil setelah diperbarui
+        let mut d = data_v1("SAS");
+        migrate(&mut d);
+        let e = &d.students[0].scores["IPA"];
+        assert_eq!((e.pts, e.sas, d.version), (None, Some(90.0), DATA_VERSION));
+        assert_eq!(e.second(&d.settings.grading), Some(90.0));
+        // dijalankan lagi tidak mengubah apa-apa
+        migrate(&mut d);
+        assert_eq!(d.students[0].scores["IPA"].sas, Some(90.0));
+    }
+
+    #[test]
+    fn old_pts_values_stay_pts() {
+        let mut d = data_v1("PTS");
+        migrate(&mut d);
+        let e = &d.students[0].scores["IPA"];
+        assert_eq!((e.pts, e.sas), (Some(90.0), None));
+    }
 
     #[test]
     fn canonical_key_ignores_case_and_punctuation() {

@@ -79,7 +79,7 @@ pub fn final_score(entry: Option<&ScoreEntry>, cfg: &GradingConfig) -> FinalScor
     let mut sum = 0.0;
     let mut wsum = 0.0;
     let mut missing = Vec::new();
-    for (label, w, v) in [("PH", cfg.weight_ph, e.ph), (cfg.second(), cfg.weight_pts, e.pts)] {
+    for (label, w, v) in [("PH", cfg.weight_ph, e.ph), (cfg.second(), cfg.weight_pts, e.second(cfg))] {
         if w <= 0.0 {
             continue;
         }
@@ -146,7 +146,7 @@ fn resolved_from_score(score: f64, cfg: &GradingConfig) -> Resolved {
 pub fn resolve_subject(entry: Option<&ScoreEntry>, cfg: &GradingConfig) -> Resolved {
     let fs = final_score(entry, cfg);
     let nothing_filled =
-        entry.is_none_or(|e| e.ph.is_none() && e.pts.is_none() && e.manual.is_none());
+        entry.is_none_or(|e| e.ph.is_none() && e.second(cfg).is_none() && e.manual.is_none());
     match fs.value {
         Some(v) => resolved_from_score(v, cfg),
         None if nothing_filled => Resolved {
@@ -317,7 +317,7 @@ mod tests {
     #[test]
     fn decimal_between_bands_depends_on_rounding_setting() {
         let mut c = cfg();
-        let e = ScoreEntry { ph: Some(85.0), pts: Some(86.0), manual: None }; // 85,5
+        let e = ScoreEntry { ph: Some(85.0), pts: Some(86.0), manual: None, sas: None }; // 85,5
         assert_eq!(resolve_subject(Some(&e), &c).code.as_deref(), Some("AE"));
         c.round_final = false;
         assert_eq!(resolve_subject(Some(&e), &c).code.as_deref(), Some("BE"));
@@ -326,21 +326,21 @@ mod tests {
     #[test]
     fn weighted_average() {
         let c = cfg();
-        let e = ScoreEntry { ph: Some(87.0), pts: Some(95.0), manual: None };
+        let e = ScoreEntry { ph: Some(87.0), pts: Some(95.0), manual: None, sas: None };
         let fs = final_score(Some(&e), &c);
         assert_eq!(fs.value, Some(91.0));
         let mut c2 = cfg();
         c2.weight_ph = 40.0;
         c2.weight_pts = 60.0;
         // 0.4*80 + 0.6*90 = 86
-        let e2 = ScoreEntry { ph: Some(80.0), pts: Some(90.0), manual: None };
+        let e2 = ScoreEntry { ph: Some(80.0), pts: Some(90.0), manual: None, sas: None };
         assert_eq!(final_score(Some(&e2), &c2).value, Some(86.0));
     }
 
     #[test]
     fn missing_component_is_incomplete() {
         let c = cfg();
-        let e = ScoreEntry { ph: Some(90.0), pts: None, manual: None };
+        let e = ScoreEntry { ph: Some(90.0), pts: None, manual: None, sas: None };
         let r = resolve_subject(Some(&e), &c);
         assert_eq!(r.status, Status::Incomplete);
         assert!(r.message.contains("PTS"));
@@ -351,7 +351,7 @@ mod tests {
     fn second_score_can_be_named_sas() {
         let mut c = cfg();
         c.second_label = "SAS".into();
-        let e = ScoreEntry { ph: Some(90.0), pts: None, manual: None };
+        let e = ScoreEntry { ph: Some(90.0), pts: None, manual: None, sas: None };
         let r = resolve_subject(Some(&e), &c);
         assert!(r.message.contains("SAS") && !r.message.contains("PTS"), "{}", r.message);
         assert!(c.second_is_end_of_term());
@@ -364,14 +364,14 @@ mod tests {
         let mut c = cfg();
         c.weight_ph = 0.0;
         c.weight_pts = 100.0;
-        let e = ScoreEntry { ph: None, pts: Some(92.0), manual: None };
+        let e = ScoreEntry { ph: None, pts: Some(92.0), manual: None, sas: None };
         assert_eq!(resolve_subject(Some(&e), &c).code.as_deref(), Some("ME"));
     }
 
     #[test]
     fn manual_final_overrides_formula() {
         let c = cfg();
-        let e = ScoreEntry { ph: Some(60.0), pts: Some(60.0), manual: Some(97.0) };
+        let e = ScoreEntry { ph: Some(60.0), pts: Some(60.0), manual: Some(97.0), sas: None };
         assert_eq!(resolve_subject(Some(&e), &c).code.as_deref(), Some("EE"));
     }
 
