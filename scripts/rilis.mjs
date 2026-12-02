@@ -30,6 +30,13 @@ if (!version || !/^\d+\.\d+\.\d+$/.test(version)) {
 }
 if (!notes) fail('Tulis catatan rilisnya, mis. "Perbaikan impor Excel". Catatan ini tampil di pemberitahuan pembaruan.');
 if (git('status', '--porcelain')) fail('Masih ada perubahan yang belum di-commit. Commit dulu, lalu jalankan lagi.');
+if (!noPush) {
+  // perubahan yang dibuat langsung di GitHub (mis. hapus file lewat web) harus ditarik dulu
+  const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
+  try { git('fetch', '--quiet', 'origin', branch); } catch { fail('Tidak bisa menghubungi GitHub. Periksa koneksi internet.'); }
+  const behind = Number(git('rev-list', '--count', `HEAD..origin/${branch}`));
+  if (behind > 0) fail(`Ada ${behind} perubahan di GitHub yang belum ada di laptop ini. Jalankan dulu: git pull --rebase`);
+}
 
 const confPath = join(root, 'src-tauri', 'tauri.conf.json');
 const current = JSON.parse(readFileSync(confPath, 'utf8')).version;
