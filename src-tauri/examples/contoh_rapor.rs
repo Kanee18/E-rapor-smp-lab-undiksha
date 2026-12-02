@@ -26,7 +26,7 @@ fn main() -> Result<(), String> {
 
     let mut data = AppData::default();
     apply_students(&mut data, read_students(path, &students.name)?, &classes);
-    let rep = apply_scores(&mut data, read_scores(path, &scores.name)?, &classes);
+    let rep = apply_scores(&mut data, read_scores(path, &scores.name)?, &classes, None);
     eprintln!("cocok {} siswa, perkiraan {}, tidak cocok {}", rep.matched, rep.approximate.len(), rep.unmatched.len());
 
     let ratings = ["ME", "EE", "AE", "ME", "ME", "EE", "AE"];

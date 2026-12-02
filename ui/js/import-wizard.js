@@ -1,7 +1,7 @@
 // Wizard impor Excel: pilih file → pilih sheet & kelas → hasil.
 import { api } from './api.js';
 import { h, openModal, errorText, levelWarning, toast } from './dom.js';
-import { importScoreWizard } from './score-import.js';
+import { importScoreWizard, secondChoice } from './score-import.js';
 
 const KIND = {
   students: { title: 'Impor data siswa', what: 'data siswa (ekspor Dapodik)' },
@@ -54,6 +54,16 @@ export async function importWizard(kind, onDone, app = null) {
   }
 
   let sheet = sheets[0];
+  // nilai kedua (PTS/STS/SAS/PAS) mengikuti file; pilihan guru kalau file berisi lebih dari satu
+  const currentSecond = app?.data?.settings?.grading?.second_label || 'PTS';
+  let secondPick = null;
+  const secondBox = h('div');
+  function renderSecond() {
+    const kinds = [...new Set((sheet.second_kinds || []).map((k) => k || currentSecond))];
+    if (!kinds.includes(secondPick)) secondPick = kinds.length > 1 && kinds.includes(currentSecond) ? currentSecond : kinds[0] ?? null;
+    secondBox.replaceChildren(kind === 'scores' ? secondChoice(kinds, secondPick, currentSecond, (k) => { secondPick = k; renderSecond(); }) || '' : '');
+  }
+  renderSecond();
   const classBox = h('div', { class: 'grid-3' });
   const classHint = h('div', { class: 'eyebrow', style: { marginBottom: '8px' } }, 'Kelas yang diimpor');
   const chosen = new Set();
@@ -99,7 +109,7 @@ export async function importWizard(kind, onDone, app = null) {
 
   const sheetPicker = sheets.length > 1
     ? h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Sheet'),
-      h('select', { onchange: (e) => { sheet = sheets[Number(e.target.value)]; renderClasses(); } },
+      h('select', { onchange: (e) => { sheet = sheets[Number(e.target.value)]; renderClasses(); renderSecond(); } },
         sheets.map((s, i) => h('option', { value: String(i) }, s.name))))
     : h('p', {}, 'Sheet: ', h('b', {}, sheet.name));
 
@@ -127,6 +137,7 @@ export async function importWizard(kind, onDone, app = null) {
     h('p', { class: 'hint' }, 'File: ', h('b', {}, path)),
     sheetPicker,
     desc,
+    secondBox,
     h('div', {}, classHint, classBox),
     kind === 'students' ? levelWarning(sheet.classes.map((c) => c.name).filter(Boolean), app?.level) : '',
     kind === 'students'
@@ -153,7 +164,7 @@ export async function importWizard(kind, onDone, app = null) {
           const rep = kind === 'students'
             ? await api.importStudents(path, sheet.name, classes)
             : kind === 'scores'
-              ? await api.importScores(path, sheet.name, classes)
+              ? await api.importScores(path, sheet.name, classes, secondPick)
               : await api.importAttendance(path, sheet.name, classes, effectiveDays, emptyAsZero);
           modal.setBody(kind === 'students' ? studentResult(rep) : kind === 'scores' ? scoreResult(rep) : attendanceResult(rep));
           modal.setActions([{ label: 'Selesai', kind: 'primary', onClick: (c) => c() }]);
@@ -186,6 +197,10 @@ function scoreResult(rep) {
     h('div', { class: 'note ok' }, h('b', {}, 'Impor selesai. '),
       `${rep.matched} siswa cocok, ${rep.values_set} nilai dimasukkan.`),
   ];
+  if (rep.second_previous) {
+    parts.push(h('div', { class: 'note info' }, 'Nilai kedua di Pengaturan berganti dari ', h('b', {}, rep.second_previous),
+      ' menjadi ', h('b', {}, rep.second_label), `, sesuai kolom di file. Tabel nilai sekarang menampilkan ${rep.second_label}.`));
+  }
   if (rep.approximate.length) {
     parts.push(h('div', { class: 'note warn' },
       h('b', {}, `${rep.approximate.length} nama dicocokkan secara perkiraan. Tolong dicek:`),

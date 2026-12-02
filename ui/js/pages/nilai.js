@@ -1,7 +1,7 @@
 // Nilai mapel: tabel PH / PTS / nilai akhir / predikat per kelas, terasa seperti spreadsheet.
 // Kolom mapel mengikuti Pengaturan → Mapel (bisa lebih dari 3).
 import { api } from '../api.js';
-import { h, button, swapIn, classTabs, emptyState, errorText, fmtNum, parseNum, rankMap, stamp, toast, toolbar } from '../dom.js';
+import { h, button, swapIn, classTabs, emptyState, errorText, fmtNum, openModal, parseNum, rankMap, stamp, toast, toolbar } from '../dom.js';
 import { importWizard } from '../import-wizard.js';
 import { templateModal } from '../template-modal.js';
 
@@ -12,6 +12,7 @@ export async function render(ctx) {
   setTitle('Nilai mapel', `Nilai akhir = ${g.weight_ph}% PH + ${g.weight_pts}% ${second}${g.round_final ? ', dibulatkan' : ''}, lalu menjadi predikat. Kolom Akhir boleh diisi manual untuk menggantikan rumus.`);
   const rerender = async () => { await app.reload(); content.replaceChildren(); actions.replaceChildren(); await render(ctx); };
   actions.append(
+    app.classes().length ? button(`Kosongkan nilai ${second}…`, { kind: 'quiet', onClick: () => clearSecondModal(app, second, rerender) }) : '',
     button('Template Excel', { kind: 'quiet', onClick: () => templateModal(app, { kind: 'scores' }) }),
     button('Impor nilai dari Excel', { kind: 'primary', onClick: () => importWizard('scores', rerender, app) }));
 
@@ -105,4 +106,33 @@ function scoreCells(studentId, sv, rowIdx, colIdx, ranks, second) {
   for (const i of [ph, pts, manual]) i.addEventListener('change', save);
 
   return [h('td', { class: 'r gl' }, ph), h('td', { class: 'r' }, pts), h('td', { class: 'r' }, manual), stampCell];
+}
+
+/** Kosongkan nilai kedua (mis. semua nilai PAS) di kelas yang dipilih, untuk membatalkan impor yang keliru. */
+function clearSecondModal(app, second, done) {
+  const classes = app.classes();
+  const chosen = new Set([app.selectedClass && classes.includes(app.selectedClass) ? app.selectedClass : classes[0]]);
+  const modal = openModal({
+    title: `Kosongkan nilai ${second}`,
+    body: h('div', { class: 'stack' },
+      h('p', { style: { margin: 0 } }, `Semua nilai ${second} di kelas yang dipilih dihapus, misalnya setelah salah impor. `,
+        'Nilai PH, nilai akhir yang diisi manual, dan nilai kedua lainnya (mis. PTS kalau yang dikosongkan PAS) tidak berubah.'),
+      h('div', {}, h('div', { class: 'eyebrow', style: { marginBottom: '8px' } }, 'Kelas'),
+        h('div', { class: 'grid-3' }, classes.map((c) => h('label', { class: 'check' },
+          h('input', { type: 'checkbox', checked: chosen.has(c), onchange: (e) => (e.target.checked ? chosen.add(c) : chosen.delete(c)) }), c)))),
+      h('p', { class: 'hint', style: { margin: 0 } }, 'Sebelumnya data dibackup otomatis (Data & arsip → Pulihkan data).')),
+    actions: [
+      { label: 'Batal', kind: 'quiet', onClick: (c) => c() },
+      { label: `Kosongkan nilai ${second}`, kind: 'danger solid', onClick: async (close) => {
+        if (!chosen.size) { toast('Pilih minimal satu kelas', 'error'); return; }
+        try {
+          const rep = await api.clearSecondScores(classes.filter((c) => chosen.has(c)));
+          close();
+          toast(rep.values ? `Nilai ${rep.label} dikosongkan: ${rep.values} nilai (${rep.students} siswa)` : `Tidak ada nilai ${rep.label} di kelas yang dipilih`, 'ok', 6000);
+          done();
+        } catch (e) { toast(errorText(e), 'error', 6000); }
+      } },
+    ],
+  });
+  return modal;
 }

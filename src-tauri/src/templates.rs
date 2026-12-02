@@ -535,17 +535,71 @@ mod tests {
         set(&mut g, r + 1, 4, s("IX-2"));
         set(&mut g, r + 1, 5, Data::Float(95.0));
         save_grid(&g, "Nilai mapel", &p);
-        let pv = crate::score_import::inspect(&d, &p, "Nilai mapel", None).unwrap();
+        let pv = crate::score_import::inspect(&d, &p, "Nilai mapel", None, None).unwrap();
         let m = &pv.mapping;
         assert_eq!((m.name, m.nis, m.nisn, m.class), (Some(1), Some(2), Some(3), Some(4)));
         let ipa = d.settings.subjects.iter().find(|x| x.name.contains("IPA")).unwrap().source_key.clone();
         let parts: Vec<_> = m.scores.iter().map(|c| (c.col, c.subject.as_str(), c.part.as_str())).collect();
-        assert_eq!(parts, [(5, ipa.as_str(), "ph"), (6, ipa.as_str(), "pts")]);
-        let rep = crate::score_import::import(&mut d, &p, "Nilai mapel", m, &["IX-1".into(), "IX-2".into()]).unwrap();
+        assert_eq!(parts, [(5, ipa.as_str(), "ph"), (6, ipa.as_str(), "PTS")]);
+        let rep = crate::score_import::import(&mut d, &p, "Nilai mapel", m, &["IX-1".into(), "IX-2".into()], None).unwrap();
         assert_eq!((rep.matched, rep.values_set), (2, 3));
         let a = d.students.iter().find(|s| s.id == "a").unwrap();
         let sc = a.scores.values().next().unwrap();
         assert_eq!((sc.ph, sc.pts), (Some(88.0), Some(91.5)));
+        let _ = std::fs::remove_file(&p);
+    }
+
+    /// File guru bebas: Nama, Kelas, lalu kolom nilai dengan judul `heads`.
+    fn teacher_file(name: &str, heads: &[&str], vals: &[f64]) -> std::path::PathBuf {
+        let p = tmp(name);
+        let mut g: Grid = vec![vec![s("Mata pelajaran: IPA")], vec![s("No"), s("Nama Siswa"), s("Kelas")]];
+        g[1].extend(heads.iter().map(|h| s(h)));
+        let mut row = vec![Data::Float(1.0), s("Ayu Lestari"), s("IX-1")];
+        row.extend(vals.iter().map(|v| Data::Float(*v)));
+        g.push(row);
+        save_grid(&g, "Nilai", &p);
+        p
+    }
+
+    #[test]
+    fn flexible_import_switches_the_second_score_to_what_the_file_has() {
+        // laporan pengguna: Pengaturan = PAS, file hanya PH + PTS → setelah impor tabel menampilkan PTS
+        let mut d = sample();
+        d.settings.grading.second_label = "PAS".into();
+        let p = teacher_file("pts-saja", &["PH", "PTS"], &[88.0, 70.0]);
+        let pv = crate::score_import::inspect(&d, &p, "Nilai", None, None).unwrap();
+        assert_eq!((pv.second_kinds.clone(), pv.second_used.as_deref()), (vec!["PTS".to_string()], Some("PTS")));
+        let rep = crate::score_import::import(&mut d, &p, "Nilai", &pv.mapping, &["IX-1".into()], None).unwrap();
+        assert_eq!((rep.second_label.as_deref(), rep.second_previous.as_deref()), (Some("PTS"), Some("PAS")));
+        assert_eq!(d.settings.grading.second(), "PTS");
+        let a = d.students.iter().find(|s| s.id == "a").unwrap();
+        let e = a.scores.values().next().unwrap();
+        assert_eq!((e.pts, e.sas, e.second(&d.settings.grading)), (Some(70.0), None, Some(70.0)));
+        // impor ulang file yang sama: nilainya sudah sama, tapi nilai kedua tetap dipastikan PTS
+        d.settings.grading.second_label = "PAS".into();
+        let rep = crate::score_import::import(&mut d, &p, "Nilai", &pv.mapping, &["IX-1".into()], None).unwrap();
+        assert_eq!((rep.values_set, rep.second_previous.as_deref()), (0, Some("PAS")));
+        assert_eq!(d.settings.grading.second(), "PTS");
+        let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn flexible_import_with_pts_and_pas_uses_the_chosen_one() {
+        let mut d = sample();
+        let p = teacher_file("pts-pas", &["PH", "PTS", "PAS"], &[88.0, 70.0, 90.0]);
+        let pv = crate::score_import::inspect(&d, &p, "Nilai", None, None).unwrap();
+        assert_eq!(pv.second_kinds, ["PTS", "PAS"]);
+        // tanpa pilihan: Pengaturan (PTS) ada di file → PTS; pratinjau hanya menampilkan PH + PTS
+        assert_eq!(pv.second_used.as_deref(), Some("PTS"));
+        assert!(pv.parts.iter().all(|t| !t.ends_with("PAS")), "{:?}", pv.parts);
+        // guru memilih PAS
+        let pv = crate::score_import::inspect(&d, &p, "Nilai", Some(pv.mapping.clone()), Some("PAS")).unwrap();
+        assert!(pv.parts.iter().any(|t| t.ends_with("PAS")) && pv.parts.iter().all(|t| !t.ends_with("PTS")), "{:?}", pv.parts);
+        let rep = crate::score_import::import(&mut d, &p, "Nilai", &pv.mapping, &["IX-1".into()], Some("PAS")).unwrap();
+        assert_eq!((rep.second_label.as_deref(), rep.second_previous.as_deref()), (Some("PAS"), Some("PTS")));
+        let a = d.students.iter().find(|s| s.id == "a").unwrap();
+        let e = a.scores.values().next().unwrap();
+        assert_eq!((e.ph, e.pts, e.sas), (Some(88.0), None, Some(90.0)));
         let _ = std::fs::remove_file(&p);
     }
 
@@ -561,7 +615,7 @@ mod tests {
         set(&mut g, r, 4, s("IX-1"));
         set(&mut g, r, 5, Data::Float(90.0));
         save_grid(&g, "Nilai mapel", &p);
-        let pv = crate::score_import::inspect(&d, &p, "Nilai mapel", None).unwrap();
+        let pv = crate::score_import::inspect(&d, &p, "Nilai mapel", None, None).unwrap();
         assert!(pv.mapping.scores.iter().all(|c| c.subject == "Seni Tari"), "{:?}", pv.mapping.scores);
         let _ = std::fs::remove_file(&p);
     }
@@ -578,7 +632,7 @@ mod tests {
         set(&mut g, r, 4, s("IX-1"));
         set(&mut g, r, 5, Data::Float(90.0));
         save_grid(&g, "Nilai mapel", &p);
-        let pv = crate::score_import::inspect(&d, &p, "Nilai mapel", None).unwrap();
+        let pv = crate::score_import::inspect(&d, &p, "Nilai mapel", None, None).unwrap();
         let english = d.settings.subjects.iter().find(|x| x.name.contains("English")).unwrap().source_key.clone();
         assert!(pv.mapping.scores.iter().all(|c| c.subject == english), "{:?}", pv.mapping.scores);
         let _ = std::fs::remove_file(&p);

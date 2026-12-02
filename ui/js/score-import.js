@@ -10,18 +10,35 @@ const ID_FIELDS = [
   ['nis', 'NIS (opsional)', false],
   ['class', 'Kelas (opsional)', false],
 ];
-// PTS/STS (tengah semester) dan SAS/PAS (akhir semester) disimpan terpisah; yang dipakai rumus
-// mengikuti "Nilai kedua" di Pengaturan, yang lain tetap tersimpan.
-const parts = (app) => {
-  const second = app.data.settings.grading.second_label || 'PTS';
-  const end = ['SAS', 'PAS'].includes(second.toUpperCase());
-  return [
-    ['ph', 'PH'],
-    ['pts', end ? 'PTS (tidak dipakai rumus)' : second],
-    ['sas', end ? second : 'SAS (tidak dipakai rumus)'],
-    ['final', 'Nilai akhir'],
-  ];
-};
+// Bagian nilai: PH, nilai kedua (PTS/STS = tengah semester, SAS/PAS = akhir semester), nilai akhir.
+const PARTS = [['ph', 'PH'], ['PTS', 'PTS'], ['STS', 'STS'], ['SAS', 'SAS'], ['PAS', 'PAS'], ['final', 'Nilai akhir']];
+const SECOND = ['PTS', 'STS', 'SAS', 'PAS'];
+
+/**
+ * Keterangan / pilihan nilai kedua saat impor. Nilai kedua mengikuti file: kalau file berisi
+ * satu jenis (mis. PTS), itulah yang diimpor dan "Nilai kedua" di Pengaturan ikut berganti.
+ * Kalau file berisi lebih dari satu (mis. PTS dan PAS), guru memilih; hanya kolom itu yang diimpor.
+ * @param {string[]} kinds nama nilai kedua di file
+ * @param {string|null} used yang akan diimpor
+ * @param {string} current nilai kedua di Pengaturan sekarang
+ * @param {(kind: string) => void} onChange
+ * @returns {HTMLElement|null}
+ */
+export function secondChoice(kinds, used, current, onChange) {
+  if (!kinds.length || !used) return null;
+  const change = used !== current
+    ? h('span', {}, 'Setelah diimpor, nilai kedua di Pengaturan berganti dari ', h('b', {}, current), ' menjadi ', h('b', {}, used),
+      `, jadi tabel nilai menampilkan kolom ${used}. Nilai ${current} yang sudah ada tetap tersimpan.`)
+    : null;
+  if (kinds.length === 1) {
+    return change ? h('p', { class: 'note info', style: { margin: 0 } }, h('b', {}, `File ini berisi nilai ${used}. `), change) : null;
+  }
+  return h('div', { class: 'note info stack', style: { gap: '8px' } },
+    h('div', {}, h('b', {}, `File ini berisi ${kinds.join(' dan ')}. `), 'Pilih nilai kedua yang dipakai di rapor; hanya kolom itu yang diimpor.'),
+    h('div', { class: 'row', style: { gap: '18px' } }, kinds.map((k) => h('label', { class: 'check' },
+      h('input', { type: 'radio', name: 'second-kind', checked: k === used, onchange: () => onChange(k) }), h('b', {}, k)))),
+    change ? h('div', { class: 'small' }, change) : null);
+}
 
 /**
  * @param {object} app
@@ -44,10 +61,12 @@ export async function importScoreWizard(app, { path, scans, sheet, modal, onDone
   let error = '';
   let chosen = new Set();
   let classesTouched = false;
+  let secondPick = null; // nilai kedua pilihan guru kalau file berisi lebih dari satu
+  const current = app.data.settings.grading.second_label || 'PTS';
 
   async function load(next) {
     try {
-      preview = await api.inspectScoreSheet(path, sheetName, next);
+      preview = await api.inspectScoreSheet(path, sheetName, next, secondPick);
       mapping = preview.mapping;
       error = '';
       if (!classesTouched) {
@@ -111,7 +130,7 @@ export async function importScoreWizard(app, { path, scans, sheet, modal, onDone
     const options = (cur) => [
       h('option', { value: '', selected: !cur }, '— bukan nilai —'),
       ...preview.subjects.map((s) => h('optgroup', { label: s.on_report ? s.name : `${s.name} (belum di rapor)` },
-        parts(app).map(([p, t]) => h('option', { value: JSON.stringify([s.key, p]), selected: cur && cur.subject === s.key && cur.part === p }, `${s.name} · ${t}`)))),
+        PARTS.map(([p, t]) => h('option', { value: JSON.stringify([s.key, p]), selected: cur && cur.subject === s.key && cur.part === p }, `${s.name} · ${t}`)))),
     ];
     const cols = scoreColumns();
     const scoreTable = h('div', { class: 'sheet scroll', style: { maxHeight: '260px' } }, h('table', { class: 'ledger' },
@@ -119,11 +138,13 @@ export async function importScoreWizard(app, { path, scans, sheet, modal, onDone
       h('tbody', {}, cols.length
         ? cols.map((c) => {
           const cur = mapping.scores.find((s) => s.col === c.index);
+          const skipped = cur && SECOND.includes(cur.part) && cur.part !== preview.second_used;
           return h('tr', {},
             h('td', { class: 'tabular muted' }, c.letter),
             h('td', {}, val(c.header)),
             h('td', { class: 'small muted' }, c.samples.join(', ')),
-            h('td', {}, h('select', { 'aria-label': `Kolom ${c.letter}`, onchange: (e) => setScore(c.index, e.target.value) }, options(cur))));
+            h('td', {}, h('select', { 'aria-label': `Kolom ${c.letter}`, onchange: (e) => setScore(c.index, e.target.value) }, options(cur)),
+              skipped ? h('div', { class: 'small muted' }, `tidak diimpor (nilai kedua = ${preview.second_used})`) : null));
         })
         : h('tr', {}, h('td', { colspan: 4, class: 'muted' }, 'Tidak ada kolom berisi angka di sheet ini.')))));
 
@@ -159,6 +180,7 @@ export async function importScoreWizard(app, { path, scans, sheet, modal, onDone
       h('p', { class: 'hint' }, 'Kolom ditebak otomatis dari judul dan isinya. Cek pratinjau di bawah; kalau ada yang keliru, ganti pilihannya. Beberapa kolom PH untuk mapel yang sama (mis. NH 1, NH 2, NH 3) otomatis dirata-rata.'),
       h('div', { class: 'map-grid' }, idSelects),
       h('div', {}, h('div', { class: 'eyebrow', style: { marginBottom: '8px' } }, 'Kolom nilai'), scoreTable),
+      secondChoice(preview.second_kinds, preview.second_used, current, (k) => { secondPick = k; reload(); }),
       classField,
       h('div', {}, h('div', { class: 'eyebrow', style: { marginBottom: '8px' } },
         `Pratinjau — ${preview.total} baris siswa${preview.total > preview.rows.length ? ` (${preview.rows.length} pertama)` : ''}`), table),
@@ -171,7 +193,7 @@ export async function importScoreWizard(app, { path, scans, sheet, modal, onDone
     ]);
   }
 
-  const run = (apply) => api.importScoresMapped(path, sheetName, mapping, classes.filter((c) => chosen.has(c)), apply);
+  const run = (apply) => api.importScoresMapped(path, sheetName, mapping, classes.filter((c) => chosen.has(c)), apply, preview.second_used);
 
   async function check() {
     if (!chosen.size) { toast('Pilih minimal satu kelas', 'error'); return; }
@@ -182,25 +204,28 @@ export async function importScoreWizard(app, { path, scans, sheet, modal, onDone
       ? h('div', { class: `note ${kind} small` }, h('b', {}, `${title} (${items.length})`),
         h('ul', { style: { margin: '6px 0 0' } }, items.slice(0, 12).map((t) => h('li', {}, t)), items.length > 12 ? h('li', {}, `… dan ${items.length - 12} lagi`) : null))
       : null;
-    const nothing = rep.values_set === 0;
+    const nothing = rep.values_set === 0 && !rep.second_previous;
     modal.setBody(h('div', { class: 'stack' },
       h('p', { class: `note ${nothing ? 'warn' : 'ok'}` },
         h('b', {}, nothing ? 'Tidak ada yang berubah. ' : 'Siap diterapkan. '),
         `${rep.matched} dari ${rep.rows_read} siswa cocok · ${rep.values_set} nilai baru/berubah`,
         rep.unchanged ? ` · ${rep.unchanged} sama seperti yang tersimpan` : '', '.'),
+      rep.second_previous
+        ? h('p', { class: 'note info', style: { margin: 0 } }, 'Nilai kedua di Pengaturan berganti dari ', h('b', {}, rep.second_previous), ' menjadi ', h('b', {}, rep.second_label), '.')
+        : null,
       list('Nilai lama yang akan tertimpa', rep.overwritten),
       list('Nama dicocokkan secara perkiraan, mohon dicek', rep.approximate.map((a) => `${a.class_name}: "${a.from_name}" → ${a.to_name}`)),
       list('Nama tidak ditemukan (dilewati)', rep.unmatched.map((u) => `${u.name} — ${u.reason}`), 'danger'),
       list('Isian bukan angka 0–100 (dilewati)', rep.invalid, 'danger')));
     modal.setActions([
       { label: '← Kembali', kind: 'quiet', onClick: () => draw() },
-      { label: nothing ? 'Tutup' : `Terapkan ${rep.values_set} nilai`, kind: 'primary', onClick: async (close) => {
+      { label: nothing ? 'Tutup' : rep.values_set ? `Terapkan ${rep.values_set} nilai` : 'Terapkan', kind: 'primary', onClick: async (close) => {
         if (nothing) { close(); return; }
         modal.setActions([{ label: 'Menyimpan…', disabled: true }]);
         try {
           const done = await run(true);
           close();
-          toast(`Nilai diimpor: ${done.values_set} nilai untuk ${done.matched} siswa`, 'ok', 6000);
+          toast(`Nilai diimpor: ${done.values_set} nilai untuk ${done.matched} siswa${done.second_previous ? ` · nilai kedua sekarang ${done.second_label}` : ''}`, 'ok', 6000);
           onDone?.();
         } catch (e) { toast(errorText(e), 'error'); check(); }
       } },

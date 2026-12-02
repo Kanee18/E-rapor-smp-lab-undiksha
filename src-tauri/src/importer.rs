@@ -124,6 +124,8 @@ pub struct SheetScan {
     pub classes: Vec<ClassCount>,
     /// Untuk sheet nilai: judul mapel yang ditemukan.
     pub subjects: Vec<String>,
+    /// Untuk sheet nilai: nama nilai kedua di file (PTS/STS/SAS/PAS; "" = ikut Pengaturan).
+    pub second_kinds: Vec<String>,
 }
 
 pub(crate) fn count_classes(classes: impl Iterator<Item = String>) -> Vec<ClassCount> {
@@ -148,6 +150,7 @@ pub fn scan_workbook(path: &Path) -> Result<Vec<SheetScan>, String> {
                 kind: SheetKind::Scores,
                 classes: count_classes(sheet.rows.into_iter().map(|r| r.class_name)),
                 subjects: sheet.subjects,
+                second_kinds: sheet.second_kinds,
             });
         } else if let Ok(sheet) = parse_attendance(&grid, &name) {
             out.push(SheetScan {
@@ -155,6 +158,7 @@ pub fn scan_workbook(path: &Path) -> Result<Vec<SheetScan>, String> {
                 kind: SheetKind::Attendance,
                 classes: count_classes(sheet.rows.into_iter().map(|r| r.class_name)),
                 subjects: sheet.columns,
+                second_kinds: vec![],
             });
         } else if let Ok(rows) = parse_students(&grid) {
             out.push(SheetScan {
@@ -162,6 +166,7 @@ pub fn scan_workbook(path: &Path) -> Result<Vec<SheetScan>, String> {
                 kind: SheetKind::Students,
                 classes: count_classes(rows.into_iter().map(|r| r.class_name)),
                 subjects: vec![],
+                second_kinds: vec![],
             });
         } else {
             out.push(SheetScan {
@@ -169,6 +174,7 @@ pub fn scan_workbook(path: &Path) -> Result<Vec<SheetScan>, String> {
                 kind: SheetKind::Unknown,
                 classes: vec![],
                 subjects: vec![],
+                second_kinds: vec![],
             });
         }
     }
@@ -289,20 +295,49 @@ pub fn read_students(path: &Path, sheet: &str) -> Result<Vec<StudentRow>, String
 
 // ---------------------------------------------------------------- nilai
 
+/// Judul kolom nilai kedua → nama baku. Tengah semester: PTS / STS; akhir semester: SAS / PAS.
+/// Urutan penting untuk pencarian di judul panjang: frasa panjang dulu.
+pub(crate) const SECOND_WORDS: [(&str, &str); 16] = [
+    ("SUMATIF TENGAH SEMESTER", "STS"),
+    ("PENILAIAN TENGAH SEMESTER", "PTS"),
+    ("SUMATIF AKHIR SEMESTER", "SAS"),
+    ("PENILAIAN AKHIR SEMESTER", "PAS"),
+    ("TENGAH SEMESTER", "PTS"),
+    ("AKHIR SEMESTER", "SAS"),
+    ("MIDTERM", "PTS"),
+    ("PSTS", "STS"),
+    ("PSAS", "SAS"),
+    ("PTS", "PTS"),
+    ("STS", "STS"),
+    ("UTS", "PTS"),
+    ("SAS", "SAS"),
+    ("PAS", "PAS"),
+    ("UAS", "PAS"),
+    ("MID", "PTS"),
+];
+
+/// Nama baku nilai kedua untuk judul kolom yang persis, mis. "PSTS" → "STS".
+/// "PTS / SAS" (template baku) → "" = ikut nilai kedua di Pengaturan.
+pub(crate) fn second_kind(h: &str) -> Option<&'static str> {
+    if h == "PTS SAS" {
+        return Some("");
+    }
+    SECOND_WORDS.iter().find(|(w, _)| *w == h).map(|(_, k)| *k)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Component {
     Ph,
-    Pts,
-    /// Penilaian akhir semester (SAS / PAS), disimpan terpisah dari PTS.
-    Sas,
+    /// Nilai kedua dengan nama bakunya (PTS/STS/SAS/PAS); "" = ikut Pengaturan.
+    Second(&'static str),
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SubjectScore {
     pub label: String,
     pub ph: Option<f64>,
-    pub pts: Option<f64>,
-    pub sas: Option<f64>,
+    /// Nilai kedua per nama yang ada di file, mis. [("PTS", Some(88.0)), ("PAS", Some(90.0))].
+    pub second: Vec<(&'static str, Option<f64>)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -316,6 +351,8 @@ pub struct ScoreRow {
 pub struct ScoreSheet {
     pub subjects: Vec<String>,
     pub rows: Vec<ScoreRow>,
+    /// Nama nilai kedua yang ada di file (PTS/STS/SAS/PAS, "" = ikut Pengaturan), urut kemunculan.
+    pub second_kinds: Vec<String>,
 }
 
 struct ScoreCol {
@@ -347,11 +384,10 @@ fn find_score_header(grid: &Grid) -> Option<(usize, usize, Vec<ScoreCol>)> {
             if !h.is_empty() {
                 current = Some(h.to_uppercase());
             }
-            let comp = match header(cell(grid, r + 1, c)).as_str() {
+            let sub = header(cell(grid, r + 1, c));
+            let comp = match sub.as_str() {
                 "PH" | "NH" | "HARIAN" | "NILAI HARIAN" => Some(Component::Ph),
-                "PTS" | "STS" | "PSTS" | "SUMATIF TENGAH SEMESTER" | "PTS SAS" => Some(Component::Pts),
-                "SAS" | "PAS" | "PSAS" | "UAS" | "SUMATIF AKHIR SEMESTER" | "PENILAIAN AKHIR SEMESTER" => Some(Component::Sas),
-                _ => None,
+                other => second_kind(other).map(Component::Second),
             };
             if let (Some(subject), Some(comp)) = (&current, comp) {
                 if !is_summary_column(subject) {
@@ -374,9 +410,15 @@ pub fn parse_scores(grid: &Grid) -> Result<ScoreSheet, String> {
     let (hr, name_col, cols) = find_score_header(grid)
         .ok_or("Format nilai tidak dikenali (perlu kolom NAMA SISWA dan baris PH/PTS/SAS)")?;
     let mut subjects: Vec<String> = Vec::new();
+    let mut second_kinds: Vec<String> = Vec::new();
     for sc in &cols {
         if !subjects.contains(&sc.subject) {
             subjects.push(sc.subject.clone());
+        }
+        if let Component::Second(k) = sc.comp {
+            if !second_kinds.iter().any(|x| x == k) {
+                second_kinds.push(k.to_string());
+            }
         }
     }
     let mut section: Option<String> = None;
@@ -398,8 +440,7 @@ pub fn parse_scores(grid: &Grid) -> Result<ScoreSheet, String> {
             .map(|s| SubjectScore {
                 label: s.clone(),
                 ph: None,
-                pts: None,
-                sas: None,
+                second: Vec::new(),
             })
             .collect();
         for sc in &cols {
@@ -407,8 +448,7 @@ pub fn parse_scores(grid: &Grid) -> Result<ScoreSheet, String> {
             let slot = scores.iter_mut().find(|s| s.label == sc.subject).expect("subject ada");
             match sc.comp {
                 Component::Ph => slot.ph = v,
-                Component::Pts => slot.pts = v,
-                Component::Sas => slot.sas = v,
+                Component::Second(k) => slot.second.push((k, v)),
             }
         }
         rows.push(ScoreRow {
@@ -420,7 +460,7 @@ pub fn parse_scores(grid: &Grid) -> Result<ScoreSheet, String> {
     if rows.is_empty() {
         return Err("Tidak ada baris nilai siswa".into());
     }
-    Ok(ScoreSheet { subjects, rows })
+    Ok(ScoreSheet { subjects, rows, second_kinds })
 }
 
 pub fn read_scores(path: &Path, sheet: &str) -> Result<ScoreSheet, String> {
@@ -569,13 +609,24 @@ pub struct ScoreImportReport {
     pub values_set: usize,
     pub invalid_values: usize,
     pub subjects: Vec<String>,
+    /// Nilai kedua yang diimpor (PTS/STS/SAS/PAS), kalau file punya kolom nilai kedua.
+    pub second_label: Option<String>,
+    /// Nilai kedua di Pengaturan sebelum impor, kalau berganti karena impor ini.
+    pub second_previous: Option<String>,
 }
 
 /// Masukkan nilai ke siswa yang cocok. Sel kosong di file TIDAK menghapus nilai lama.
-pub fn apply_scores(data: &mut AppData, sheet: ScoreSheet, classes: &[String]) -> ScoreImportReport {
+///
+/// Nilai kedua mengikuti file: dipakai nama nilai kedua yang dipilih guru (`second`), atau
+/// satu-satunya yang ada di file; hanya kolom itu yang diimpor, dan "Nilai kedua" di
+/// Pengaturan ikut berganti ke nama itu (mis. PAS → PTS kalau file berisi PTS).
+pub fn apply_scores(data: &mut AppData, sheet: ScoreSheet, classes: &[String], second: Option<&str>) -> ScoreImportReport {
     let wanted = wanted_set(classes);
+    let current = data.settings.grading.second().to_string();
+    let used = crate::model::choose_second(&sheet.second_kinds, second, &current);
     let mut report = ScoreImportReport {
         subjects: sheet.subjects.clone(),
+        second_label: used.clone(),
         ..Default::default()
     };
     // Baris tanpa nama kelas di file ("") dicocokkan ke gabungan kelas yang dipilih.
@@ -621,15 +672,24 @@ pub fn apply_scores(data: &mut AppData, sheet: ScoreSheet, classes: &[String]) -
             }
             for s in row.scores {
                 let entry = student.scores.entry(canonical_key(&s.label)).or_default();
-                for (val, slot) in [(s.ph, &mut entry.ph), (s.pts, &mut entry.pts), (s.sas, &mut entry.sas)] {
-                    match val {
-                        Some(v) if (0.0..=100.0).contains(&v) => {
-                            *slot = Some(v);
-                            report.values_set += 1;
-                        }
-                        Some(_) => report.invalid_values += 1,
-                        None => {}
+                // nilai kedua: hanya kolom dengan nama yang dipakai ("" = kolom "PTS / SAS" ikut Pengaturan)
+                let second_val = used.as_deref().and_then(|k| {
+                    s.second
+                        .iter()
+                        .filter(|(kind, _)| (if kind.is_empty() { current.as_str() } else { kind }) == k)
+                        .find_map(|(_, v)| *v)
+                });
+                let mut put = |val: Option<f64>, slot: &mut Option<f64>| match val {
+                    Some(v) if (0.0..=100.0).contains(&v) => {
+                        *slot = Some(v);
+                        report.values_set += 1;
                     }
+                    Some(_) => report.invalid_values += 1,
+                    None => {}
+                };
+                put(s.ph, &mut entry.ph);
+                if let Some(k) = used.as_deref() {
+                    put(second_val, entry.slot_mut(k));
                 }
             }
         }
@@ -637,6 +697,12 @@ pub fn apply_scores(data: &mut AppData, sheet: ScoreSheet, classes: &[String]) -
     for s in &report.subjects {
         if !data.score_columns.iter().any(|c| canonical_key(c) == canonical_key(s)) {
             data.score_columns.push(s.clone());
+        }
+    }
+    if let Some(k) = &used {
+        if *k != current {
+            data.settings.grading.second_label = k.clone();
+            report.second_previous = Some(current);
         }
     }
     report
@@ -1108,10 +1174,13 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
+    /// Contoh rekap nilai sekolah (data asli, TIDAK ada di repo): hanya ada di laptop pengembang.
     fn sample() -> Option<PathBuf> {
-        let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../berkas_atau_template/Contoh rekap nilai siswa.xls");
-        p.exists().then_some(p)
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+        ["berkas_atau_template", "Data_siswa/berkas_atau_template_lama"]
+            .iter()
+            .map(|d| root.join(d).join("Contoh rekap nilai siswa.xls"))
+            .find(|p| p.exists())
     }
 
     #[test]
@@ -1141,29 +1210,81 @@ mod tests {
         assert_eq!(sheet.rows.len(), 2);
         assert_eq!(sheet.rows[0].class_name, "IX-1");
         assert_eq!(sheet.rows[0].scores[0].ph, Some(88.0));
-        assert_eq!(sheet.rows[1].scores[0].pts, None);
+        assert!(sheet.rows[1].scores[0].second.iter().all(|(_, v)| v.is_none()));
+    }
+
+    fn recap(sub: &[&str], vals: &[f64]) -> Grid {
+        let s = |v: &str| Data::String(v.into());
+        let e = Data::Empty;
+        let mut head = vec![s("NO."), s("NAMA SISWA"), s("IPA")];
+        head.extend(std::iter::repeat_n(e.clone(), sub.len() - 1));
+        let mut parts = vec![e.clone(), e.clone()];
+        parts.extend(sub.iter().map(|t| s(t)));
+        let mut row = vec![Data::Float(1.0), s("MADE DEWI")];
+        row.extend(vals.iter().map(|v| Data::Float(*v)));
+        vec![head, parts, vec![s("IV-A"), e.clone(), e.clone()], row]
+    }
+
+    fn one_student(label: &str) -> AppData {
+        let mut d = AppData {
+            students: vec![crate::model::Student { id: "1".into(), name: "MADE DEWI".into(), class_name: "IV-A".into(), ..Default::default() }],
+            ..Default::default()
+        };
+        d.settings.grading.second_label = label.into();
+        d
     }
 
     #[test]
-    fn recap_with_sas_row_is_stored_as_sas_not_pts() {
-        let s = |v: &str| Data::String(v.into());
-        let f = Data::Float;
-        let e = Data::Empty;
-        let grid: Grid = vec![
-            vec![s("NO."), s("NAMA SISWA"), s("IPA"), e.clone()],
-            vec![e.clone(), e.clone(), s("PH"), s("SAS")],
-            vec![s("IV-A"), e.clone(), e.clone(), e.clone()],
-            vec![f(1.0), s("MADE DEWI"), f(88.0), f(92.0)],
-        ];
-        let student = || crate::model::Student { id: "1".into(), name: "MADE DEWI".into(), class_name: "IV-A".into(), ..Default::default() };
-        let mut d = AppData { students: vec![student()], ..Default::default() };
-        apply_scores(&mut d, parse_scores(&grid).unwrap(), &["IV-A".into()]);
+    fn recap_second_score_follows_the_file() {
+        // Pengaturan masih PTS, file berisi PH + SAS → SAS diimpor dan nilai kedua menjadi SAS
+        let mut d = one_student("PTS");
+        let rep = apply_scores(&mut d, parse_scores(&recap(&["PH", "SAS"], &[88.0, 92.0])).unwrap(), &["IV-A".into()], None);
+        assert_eq!((rep.second_label.as_deref(), rep.second_previous.as_deref()), (Some("SAS"), Some("PTS")));
+        assert_eq!(d.settings.grading.second(), "SAS");
         let e = &d.students[0].scores["IPA"];
         assert_eq!((e.ph, e.pts, e.sas), (Some(88.0), None, Some(92.0)));
-        // nilai kedua = PTS: SAS tersimpan tapi tidak dipakai; nilai kedua = SAS: dipakai
-        assert_eq!(e.second(&d.settings.grading), None);
-        d.settings.grading.second_label = "SAS".into();
         assert_eq!(e.second(&d.settings.grading), Some(92.0));
+    }
+
+    #[test]
+    fn importing_pts_while_the_setting_is_pas_switches_back_to_pts() {
+        // laporan pengguna: Pengaturan = PAS, file hanya PH + PTS → tabel harus menampilkan PTS
+        let mut d = one_student("PAS");
+        let rep = apply_scores(&mut d, parse_scores(&recap(&["PH", "PTS"], &[88.0, 70.0])).unwrap(), &["IV-A".into()], None);
+        assert_eq!((rep.second_label.as_deref(), rep.second_previous.as_deref()), (Some("PTS"), Some("PAS")));
+        let e = &d.students[0].scores["IPA"];
+        assert_eq!((e.pts, e.sas, e.second(&d.settings.grading)), (Some(70.0), None, Some(70.0)));
+    }
+
+    #[test]
+    fn recap_with_pts_and_pas_imports_only_the_chosen_one() {
+        let sheet = parse_scores(&recap(&["PH", "PTS", "PAS"], &[88.0, 70.0, 90.0])).unwrap();
+        assert_eq!(sheet.second_kinds, ["PTS", "PAS"]);
+        // tanpa pilihan: yang sedang dipakai di Pengaturan (PTS) ada di file → PTS, PAS tidak diimpor
+        let mut d = one_student("PTS");
+        let rep = apply_scores(&mut d, sheet.clone(), &["IV-A".into()], None);
+        assert_eq!((rep.second_label.as_deref(), rep.second_previous), (Some("PTS"), None));
+        let e = &d.students[0].scores["IPA"];
+        assert_eq!((e.ph, e.pts, e.sas), (Some(88.0), Some(70.0), None));
+        // guru memilih PAS → hanya PAS yang diimpor, nilai kedua menjadi PAS
+        let mut d = one_student("PTS");
+        apply_scores(&mut d, sheet, &["IV-A".into()], Some("PAS"));
+        let e = &d.students[0].scores["IPA"];
+        assert_eq!((e.pts, e.sas, d.settings.grading.second()), (None, Some(90.0), "PAS"));
+    }
+
+    #[test]
+    fn second_score_names_from_headers() {
+        assert_eq!(second_kind("PSTS"), Some("STS"));
+        assert_eq!(second_kind("PENILAIAN AKHIR SEMESTER"), Some("PAS"));
+        assert_eq!(second_kind("SUMATIF AKHIR SEMESTER"), Some("SAS"));
+        assert_eq!(second_kind("UTS"), Some("PTS"));
+        assert_eq!(second_kind("PTS SAS"), Some(""));
+        assert_eq!(second_kind("PH"), None);
+        // "" (kolom PTS / SAS) ikut Pengaturan
+        assert_eq!(crate::model::choose_second(&["".into()], None, "SAS").as_deref(), Some("SAS"));
+        assert_eq!(crate::model::choose_second(&[], Some("PAS"), "PTS"), None);
+        assert_eq!(crate::model::choose_second(&["PTS".into(), "PAS".into()], Some("XYZ"), "SAS").as_deref(), Some("PTS"));
     }
 
     #[test]
@@ -1225,7 +1346,7 @@ mod tests {
         let sheet = read_scores(&path, &scores_sheet.name).unwrap();
         assert!(sheet.subjects.iter().any(|s| s == "IPA"));
         assert!(sheet.subjects.iter().any(|s| s == "B. INDO"));
-        let rep = apply_scores(&mut data, sheet, &nine);
+        let rep = apply_scores(&mut data, sheet, &nine, None);
         assert_eq!(rep.matched, 79, "semua siswa kelas 9 cocok: {:?}", rep.unmatched);
         assert!(rep.unmatched.is_empty());
         assert_eq!(rep.approximate.len(), 6, "nama yang disingkat/salah ketik");

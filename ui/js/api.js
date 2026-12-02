@@ -33,10 +33,13 @@ export const api = {
   importStudents: (path, sheet, classes) => invoke('import_students', { path, sheet, classes }),
   inspectStudentSheet: (path, sheet, mapping = null) => invoke('inspect_student_sheet', { path, sheet, mapping }),
   importStudentsMapped: (path, sheet, mapping, classes) => invoke('import_students_mapped', { path, sheet, mapping, classes }),
-  importScores: (path, sheet, classes) => invoke('import_scores', { path, sheet, classes }),
-  inspectScoreSheet: (path, sheet, mapping = null) => invoke('inspect_score_sheet', { path, sheet, mapping }),
-  importScoresMapped: (path, sheet, mapping, classes, apply) =>
-    invoke('import_scores_mapped', { path, sheet, mapping, classes, apply }),
+  /** `second`: nilai kedua yang diimpor (PTS/STS/SAS/PAS) kalau file punya lebih dari satu; null = otomatis. */
+  importScores: (path, sheet, classes, second = null) => invoke('import_scores', { path, sheet, classes, second }),
+  inspectScoreSheet: (path, sheet, mapping = null, second = null) => invoke('inspect_score_sheet', { path, sheet, mapping, second }),
+  importScoresMapped: (path, sheet, mapping, classes, apply, second = null) =>
+    invoke('import_scores_mapped', { path, sheet, mapping, classes, apply, second }),
+  /** Kosongkan nilai kedua yang sedang dipakai (mis. semua nilai PAS) di kelas yang dipilih. */
+  clearSecondScores: (classes) => invoke('clear_second_scores', { classes }),
   inspectProjectSheet: (path, sheet, mapping = null) => invoke('inspect_project_sheet', { path, sheet, mapping }),
   importProjectScores: (path, sheet, mapping, projectId, classes, apply) =>
     invoke('import_project_scores', { path, sheet, mapping, project_id: projectId, classes, apply }),

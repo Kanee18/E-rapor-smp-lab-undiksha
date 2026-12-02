@@ -123,9 +123,13 @@ dan tab Nilai proyek), opsional dengan daftar siswa sudah tercantum. Kode: `src-
   (PTS / STS / SAS / PAS), mis. SD yang tidak melaksanakan PTS memakai **SAS**. Tabel nilai, leger,
   dan template Excel ikut memakai nama itu. Nilai tengah semester (PTS/STS) dan akhir semester
   (SAS/PAS) **disimpan terpisah**: mengganti PTS → PAS membuat kolomnya kosong sampai nilai PAS diisi
-  atau diimpor (nilai PTS tetap tersimpan dan muncul lagi kalau diganti kembali ke PTS). Kolom PTS
-  dan SAS di file Excel masing-masing masuk ke tempatnya; kolom "PTS / SAS" di template baku masuk
-  ke nilai kedua yang sedang dipakai.
+  atau diimpor (nilai PTS tetap tersimpan dan muncul lagi kalau diganti kembali ke PTS).
+- **Impor Excel mengikuti file**: kalau file berisi PTS, yang diimpor PTS dan "Nilai kedua" di
+  Pengaturan ikut berganti ke PTS. Kalau file berisi lebih dari satu (mis. PTS dan PAS), wizard
+  menanyakan mana yang dipakai; hanya kolom itu yang diimpor. Kolom "PTS / SAS" di template baku
+  masuk ke nilai kedua yang sedang dipakai.
+- Salah impor? **Nilai mapel → Kosongkan nilai PAS…** menghapus nilai kedua yang sedang dipakai di
+  kelas yang dipilih (PH dan nilai lainnya tidak berubah; data dibackup dulu).
 - Nilai proyek boleh ditulis EE/ME/AE/BE, huruf awalnya, atau angka 0–100; angka dijadikan predikat
   dengan rentang yang sama (mis. 92 → ME).
 - Predikat ditentukan dari **batas bawah**, jadi tidak ada nilai yang "jatuh di celah".

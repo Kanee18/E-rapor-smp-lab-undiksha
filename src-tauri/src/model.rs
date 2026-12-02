@@ -269,11 +269,42 @@ impl GradingConfig {
         }
     }
 
-    /// Nilai kedua adalah penilaian akhir semester (SAS / PAS): kolom SAS/PAS di Excel dibaca sebagai
-    /// nilai kedua. Kalau nilai kedua PTS, kolom SAS/PAS di Excel diabaikan.
+    /// Nilai kedua adalah nilai akhir semester (SAS / PAS), bukan tengah semester (PTS / STS).
     pub fn second_is_end_of_term(&self) -> bool {
-        matches!(self.second().to_uppercase().as_str(), "SAS" | "PAS" | "PSAS" | "UAS")
+        is_end_of_term(self.second())
     }
+}
+
+/// Pilihan nama nilai kedua: tengah semester (PTS, STS) dan akhir semester (SAS, PAS).
+pub const SECOND_KINDS: [&str; 4] = ["PTS", "STS", "SAS", "PAS"];
+
+/// SAS/PAS = nilai akhir semester; PTS/STS = nilai tengah semester.
+pub fn is_end_of_term(kind: &str) -> bool {
+    matches!(kind.trim().to_uppercase().as_str(), "SAS" | "PAS" | "PSAS" | "UAS")
+}
+
+/// Nilai kedua yang dipakai saat impor. `found` = nama nilai kedua di file ("" = kolom "PTS / SAS"
+/// yang ikut Pengaturan). Urutan: pilihan guru (kalau memang ada di file) → satu-satunya di file →
+/// yang sedang dipakai di Pengaturan (kalau ada di file) → yang pertama di file.
+/// `None` kalau file tidak punya kolom nilai kedua.
+pub fn choose_second(found: &[String], requested: Option<&str>, current: &str) -> Option<String> {
+    let current = current.trim().to_uppercase();
+    let mut kinds: Vec<String> = Vec::new();
+    for k in found {
+        let k = if k.trim().is_empty() { current.clone() } else { k.trim().to_uppercase() };
+        if !kinds.contains(&k) {
+            kinds.push(k);
+        }
+    }
+    if let Some(r) = requested.map(|r| r.trim().to_uppercase()) {
+        if kinds.contains(&r) {
+            return Some(r);
+        }
+    }
+    if kinds.len() > 1 && kinds.contains(&current) {
+        return Some(current);
+    }
+    kinds.into_iter().next()
 }
 
 /// Satu predikat beserta rentang nilainya.
@@ -418,13 +449,22 @@ pub struct ScoreEntry {
 }
 
 impl ScoreEntry {
-    /// Nilai kedua yang dipakai rumus sesuai Pengaturan: PTS/STS atau SAS/PAS.
+    /// Nilai untuk nama nilai kedua tertentu: PTS/STS → `pts`, SAS/PAS → `sas`.
+    pub fn slot(&self, kind: &str) -> Option<f64> {
+        if is_end_of_term(kind) { self.sas } else { self.pts }
+    }
+
+    pub fn slot_mut(&mut self, kind: &str) -> &mut Option<f64> {
+        if is_end_of_term(kind) { &mut self.sas } else { &mut self.pts }
+    }
+
+    /// Nilai kedua yang dipakai rumus sesuai Pengaturan.
     pub fn second(&self, cfg: &GradingConfig) -> Option<f64> {
-        if cfg.second_is_end_of_term() { self.sas } else { self.pts }
+        self.slot(cfg.second())
     }
 
     pub fn second_mut(&mut self, cfg: &GradingConfig) -> &mut Option<f64> {
-        if cfg.second_is_end_of_term() { &mut self.sas } else { &mut self.pts }
+        self.slot_mut(cfg.second())
     }
 
     pub fn is_empty(&self) -> bool {

@@ -6,12 +6,10 @@ import { PHRASE_CATEGORIES } from '../narrative.js';
 import { openSignatureEditor } from '../signature.js';
 import { atlExamplesFor } from '../atl-examples.js';
 
-// Nama nilai kedua. Datanya tetap satu kolom; hanya namanya yang berbeda per jenjang.
-const SECOND_LABELS = [
-  ['PTS', 'PTS — Penilaian Tengah Semester'],
-  ['STS', 'STS — Sumatif Tengah Semester'],
-  ['SAS', 'SAS — Sumatif Akhir Semester'],
-  ['PAS', 'PAS — Penilaian Akhir Semester'],
+// Nama nilai kedua. PTS/STS (tengah semester) dan SAS/PAS (akhir semester) disimpan terpisah.
+const SECOND_GROUPS = [
+  ['Tengah semester', [['PTS', 'PTS — Penilaian Tengah Semester'], ['STS', 'STS — Sumatif Tengah Semester']]],
+  ['Akhir semester', [['SAS', 'SAS — Sumatif Akhir Semester'], ['PAS', 'PAS — Penilaian Akhir Semester']]],
 ];
 
 const newId = (prefix) => `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
@@ -435,8 +433,8 @@ export async function render(ctx) {
         h('div', { class: 'grid-3', style: { marginBottom: '16px' } },
           h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Nilai kedua'),
             h('select', { onchange: (e) => { d.grading.second_label = e.target.value; secondLbl.textContent = `Bobot ${e.target.value} (%)`; markDirty(); } },
-              SECOND_LABELS.map(([v, t]) => h('option', { value: v, selected: second === v }, t))),
-            h('span', { class: 'hint' }, 'SD yang tidak melaksanakan PTS memilih SAS. Nilai PTS/STS dan SAS/PAS disimpan terpisah: setelah diganti, kolomnya kosong sampai nilai SAS/PAS diisi atau diimpor.')),
+              SECOND_GROUPS.map(([g, opts]) => h('optgroup', { label: g }, opts.map(([v, t]) => h('option', { value: v, selected: second === v }, t))))),
+            h('span', { class: 'hint' }, 'Nilai tengah semester (PTS/STS) dan akhir semester (SAS/PAS) disimpan terpisah: ganti PTS → PAS, kolomnya kosong sampai nilai PAS diisi atau diimpor. Saat impor Excel, pilihan ini otomatis mengikuti kolom di file.')),
           num('Bobot PH (%)', d.grading, 'weight_ph', updateSum),
           secondWeight),
         h('div', { style: { margin: '-8px 0 12px' } }, check('Bulatkan nilai akhir (85,5 → 86)', d.grading, 'round_final')),

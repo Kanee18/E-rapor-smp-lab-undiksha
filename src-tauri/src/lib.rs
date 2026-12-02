@@ -69,6 +69,7 @@ pub fn run() {
             commands::delete_student,
             commands::delete_classes,
             commands::set_score,
+            commands::clear_second_scores,
             commands::save_report_fields,
             commands::set_effective_days,
             commands::assign_project,

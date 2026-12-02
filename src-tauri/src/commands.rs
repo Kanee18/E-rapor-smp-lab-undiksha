@@ -591,9 +591,50 @@ pub async fn inspect_score_sheet(
     path: String,
     sheet: String,
     mapping: Option<crate::score_import::ScoreMapping>,
+    second: Option<String>,
 ) -> Result<crate::score_import::ScorePreview, String> {
     let data = lock(&state)?.data.clone();
-    crate::score_import::inspect(&data, &PathBuf::from(path), &sheet, mapping)
+    crate::score_import::inspect(&data, &PathBuf::from(path), &sheet, mapping, second.as_deref())
+}
+
+#[derive(Serialize)]
+pub struct ClearSecondReport {
+    /// Nama nilai yang dikosongkan, mis. "PAS".
+    pub label: String,
+    pub values: usize,
+    pub students: usize,
+}
+
+/// Kosongkan nilai kedua yang sedang dipakai (mis. semua nilai PAS) di kelas yang dipilih, untuk
+/// membatalkan impor yang keliru. PH, nilai kedua lainnya (mis. PTS), dan nilai akhir manual tidak
+/// berubah. Data dibackup dulu (`backup\sebelum-kosongkan-*.json`).
+#[tauri::command(rename_all = "snake_case")]
+pub fn clear_second_scores(state: State<'_, AppState>, classes: Vec<String>) -> Result<ClearSecondReport, String> {
+    let mut store = lock(&state)?;
+    let cfg = store.data.settings.grading.clone();
+    let mut report = ClearSecondReport { label: cfg.second().to_string(), values: 0, students: 0 };
+    let in_classes = |s: &crate::model::Student| classes.contains(&s.class_name);
+    let any = store.data.students.iter().filter(|s| in_classes(s)).any(|s| s.scores.values().any(|e| e.second(&cfg).is_some()));
+    if !any {
+        return Ok(report);
+    }
+    store.copy_to_backup("sebelum-kosongkan")?;
+    for s in store.data.students.iter_mut().filter(|s| in_classes(s)) {
+        let mut touched = false;
+        for e in s.scores.values_mut() {
+            if e.second(&cfg).is_some() {
+                *e.second_mut(&cfg) = None;
+                report.values += 1;
+                touched = true;
+            }
+        }
+        s.scores.retain(|_, e| !e.is_empty());
+        if touched {
+            report.students += 1;
+        }
+    }
+    store.save()?;
+    Ok(report)
 }
 
 /// Impor nilai mapel berformat bebas. `apply = false` → hanya laporan pratinjau, data tidak berubah.
@@ -605,11 +646,13 @@ pub async fn import_scores_mapped(
     mapping: crate::score_import::ScoreMapping,
     classes: Vec<String>,
     apply: bool,
+    second: Option<String>,
 ) -> Result<crate::score_import::FlexScoreReport, String> {
     let mut store = lock(&state)?;
     let mut data = store.data.clone();
-    let report = crate::score_import::import(&mut data, &PathBuf::from(path), &sheet, &mapping, &classes)?;
-    if apply && report.values_set > 0 {
+    let report = crate::score_import::import(&mut data, &PathBuf::from(path), &sheet, &mapping, &classes, second.as_deref())?;
+    // nilai kedua yang berganti juga perubahan, walaupun nilainya sendiri sudah sama
+    if apply && (report.values_set > 0 || report.second_previous.is_some()) {
         store.data = data;
         store.save()?;
     }
@@ -655,10 +698,11 @@ pub async fn import_scores(
     path: String,
     sheet: String,
     classes: Vec<String>,
+    second: Option<String>,
 ) -> Result<ScoreImportReport, String> {
     let sheet_data = read_scores(&PathBuf::from(path), &sheet)?;
     let mut store = lock(&state)?;
-    let report = apply_scores(&mut store.data, sheet_data, &classes);
+    let report = apply_scores(&mut store.data, sheet_data, &classes, second.as_deref());
     store.save()?;
     Ok(report)
 }
