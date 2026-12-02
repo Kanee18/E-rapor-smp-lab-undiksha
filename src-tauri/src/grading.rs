@@ -63,7 +63,7 @@ fn apply_rounding(v: f64, cfg: &GradingConfig) -> f64 {
 #[derive(Debug, Clone, PartialEq)]
 pub struct FinalScore {
     pub value: Option<f64>,
-    pub missing: Vec<&'static str>,
+    pub missing: Vec<String>,
     pub from_manual: bool,
 }
 
@@ -79,7 +79,7 @@ pub fn final_score(entry: Option<&ScoreEntry>, cfg: &GradingConfig) -> FinalScor
     let mut sum = 0.0;
     let mut wsum = 0.0;
     let mut missing = Vec::new();
-    for (label, w, v) in [("PH", cfg.weight_ph, e.ph), ("PTS", cfg.weight_pts, e.pts)] {
+    for (label, w, v) in [("PH", cfg.weight_ph, e.ph), (cfg.second(), cfg.weight_pts, e.pts)] {
         if w <= 0.0 {
             continue;
         }
@@ -88,7 +88,7 @@ pub fn final_score(entry: Option<&ScoreEntry>, cfg: &GradingConfig) -> FinalScor
                 sum += w * x;
                 wsum += w;
             }
-            None => missing.push(label),
+            None => missing.push(label.to_string()),
         }
     }
     let value = if missing.is_empty() && wsum > 0.0 {
@@ -229,7 +229,10 @@ pub fn validate_grading(cfg: &GradingConfig) -> Result<(), String> {
         }
     }
     if cfg.weight_ph + cfg.weight_pts <= 0.0 {
-        return Err("Total bobot PH + PTS harus lebih dari 0".into());
+        return Err(format!("Total bobot PH + {} harus lebih dari 0", cfg.second()));
+    }
+    if cfg.second().chars().count() > 12 {
+        return Err("Nama nilai kedua terlalu panjang (mis. PTS atau SAS)".into());
     }
     let mut seen_codes: Vec<String> = Vec::new();
     let mut seen_mins: Vec<f64> = Vec::new();
@@ -342,6 +345,18 @@ mod tests {
         assert_eq!(r.status, Status::Incomplete);
         assert!(r.message.contains("PTS"));
         assert_eq!(resolve_subject(None, &c).status, Status::Empty);
+    }
+
+    #[test]
+    fn second_score_can_be_named_sas() {
+        let mut c = cfg();
+        c.second_label = "SAS".into();
+        let e = ScoreEntry { ph: Some(90.0), pts: None, manual: None };
+        let r = resolve_subject(Some(&e), &c);
+        assert!(r.message.contains("SAS") && !r.message.contains("PTS"), "{}", r.message);
+        assert!(c.second_is_end_of_term());
+        assert!(!GradingConfig::default().second_is_end_of_term());
+        assert_eq!(GradingConfig::default().second(), "PTS");
     }
 
     #[test]

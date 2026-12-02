@@ -8,3 +8,6 @@ Data_siswa/
 
 # Video tutorial (besar, dibagikan terpisah)
 panduan/*.mp4
+
+# Kunci tanda tangan pembaruan (disimpan di ~/.tauri, jangan pernah masuk repo)
+*.key

@@ -1,6 +1,8 @@
 # Membuat E-Raport untuk MacBook (Intel & Apple Silicon) di server macOS GitHub,
 # karena aplikasi Mac hanya bisa dibuat di macOS.
 #
+# Build uji (manual). Rilis untuk guru dibuat otomatis oleh workflow "Rilis" (release.yml).
+#
 # Cara menjalankan: GitHub → tab Actions → "Build macOS" → Run workflow.
 # Hasil (±20 menit): bagian "Artifacts" di halaman run →
 #   - E-Raport-macOS        : file .dmg untuk dipasang di MacBook
@@ -12,8 +14,6 @@ name: Build macOS
 
 on:
   workflow_dispatch:
-  push:
-    tags: ["v*"]
 
 jobs:
   macos:

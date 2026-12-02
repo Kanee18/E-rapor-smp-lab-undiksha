@@ -1,0 +1,136 @@
+# Rilis otomatis: setiap tag versi (mis. v0.2.1) yang di-push membuat installer Windows dan Mac,
+# menandatanganinya, lalu menerbitkannya di GitHub Releases beserta latest.json.
+# Aplikasi E-Raport yang sudah terpasang membaca latest.json itu saat dibuka dan menawarkan pembaruan.
+#
+# Cara merilis: lihat README, bagian "Merilis versi baru" (singkatnya: npm run rilis -- 0.2.1 "catatan").
+# Butuh secret TAURI_SIGNING_PRIVATE_KEY (Settings → Secrets and variables → Actions).
+name: Rilis
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rilis
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ matrix.name }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            args: ""
+            rust_targets: ""
+          - name: macOS
+            os: macos-latest
+            args: --target universal-apple-darwin --bundles app,dmg
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Cek nomor versi sama dengan tag
+        shell: bash
+        run: |
+          V=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          if [ "v$V" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME tidak sama dengan versi di src-tauri/tauri.conf.json (v$V)"
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_targets }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Pasang dependensi
+        run: npm ci
+
+      - name: Unit test
+        run: cargo test --lib --manifest-path src-tauri/Cargo.toml
+
+      - name: Build dan tanda tangan pembaruan
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::Secret TAURI_SIGNING_PRIVATE_KEY belum diisi (Settings → Secrets and variables → Actions)"
+            exit 1
+          fi
+          npx tauri build --config src-tauri/tauri.release.conf.json ${{ matrix.args }}
+
+      - name: Kumpulkan file rilis
+        shell: bash
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          mkdir out
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            B=src-tauri/target/release/bundle/nsis
+            cp "$B/E-Raport_${V}_x64-setup.exe" "$B/E-Raport_${V}_x64-setup.exe.sig" out/
+          else
+            B=src-tauri/target/universal-apple-darwin/release/bundle
+            cp "$B/macos/E-Raport.app.tar.gz" "out/E-Raport_${V}_universal.app.tar.gz"
+            cp "$B/macos/E-Raport.app.tar.gz.sig" "out/E-Raport_${V}_universal.app.tar.gz.sig"
+            cp "$B"/dmg/*.dmg out/
+          fi
+          ls -la out
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: rilis-${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error
+
+  publish:
+    name: Terbitkan rilis
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: rilis-*
+          path: out
+          merge-multiple: true
+
+      - name: Catatan rilis (dari pesan tag)
+        run: |
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          git tag -l --format='%(contents)' "$GITHUB_REF_NAME" | sed '/^-----BEGIN PGP SIGNATURE-----/,$d' > notes.md
+          if [ -z "$(tr -d '[:space:]' < notes.md)" ]; then echo "Perbaikan dan peningkatan." > notes.md; fi
+          cat notes.md
+
+      - name: Buat latest.json
+        run: |
+          node .github/scripts/latest-json.mjs out "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY" notes.md > latest.json
+          cat latest.json
+          mv latest.json out/
+
+      - name: Terbitkan di GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/* \
+            --title "E-Raport ${GITHUB_REF_NAME#v}" \
+            --notes-file notes.md \
+            --verify-tag \
+            --latest

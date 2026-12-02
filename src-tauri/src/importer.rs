@@ -293,6 +293,9 @@ pub fn read_students(path: &Path, sheet: &str) -> Result<Vec<StudentRow>, String
 enum Component {
     Ph,
     Pts,
+    /// Penilaian akhir semester (SAS / PAS): dipakai sebagai nilai kedua kalau di Pengaturan
+    /// nilai kedua bernama SAS/PAS (mis. SD yang tidak melaksanakan PTS); selain itu diabaikan.
+    Sas,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -300,6 +303,7 @@ pub struct SubjectScore {
     pub label: String,
     pub ph: Option<f64>,
     pub pts: Option<f64>,
+    pub sas: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -346,7 +350,8 @@ fn find_score_header(grid: &Grid) -> Option<(usize, usize, Vec<ScoreCol>)> {
             }
             let comp = match header(cell(grid, r + 1, c)).as_str() {
                 "PH" | "NH" | "HARIAN" | "NILAI HARIAN" => Some(Component::Ph),
-                "PTS" | "STS" | "PSTS" | "SUMATIF TENGAH SEMESTER" => Some(Component::Pts),
+                "PTS" | "STS" | "PSTS" | "SUMATIF TENGAH SEMESTER" | "PTS SAS" => Some(Component::Pts),
+                "SAS" | "PAS" | "PSAS" | "UAS" | "SUMATIF AKHIR SEMESTER" | "PENILAIAN AKHIR SEMESTER" => Some(Component::Sas),
                 _ => None,
             };
             if let (Some(subject), Some(comp)) = (&current, comp) {
@@ -368,7 +373,7 @@ fn find_score_header(grid: &Grid) -> Option<(usize, usize, Vec<ScoreCol>)> {
 
 pub fn parse_scores(grid: &Grid) -> Result<ScoreSheet, String> {
     let (hr, name_col, cols) = find_score_header(grid)
-        .ok_or("Format nilai tidak dikenali (perlu kolom NAMA SISWA dan baris PH/PTS)")?;
+        .ok_or("Format nilai tidak dikenali (perlu kolom NAMA SISWA dan baris PH/PTS/SAS)")?;
     let mut subjects: Vec<String> = Vec::new();
     for sc in &cols {
         if !subjects.contains(&sc.subject) {
@@ -395,6 +400,7 @@ pub fn parse_scores(grid: &Grid) -> Result<ScoreSheet, String> {
                 label: s.clone(),
                 ph: None,
                 pts: None,
+                sas: None,
             })
             .collect();
         for sc in &cols {
@@ -403,6 +409,7 @@ pub fn parse_scores(grid: &Grid) -> Result<ScoreSheet, String> {
             match sc.comp {
                 Component::Ph => slot.ph = v,
                 Component::Pts => slot.pts = v,
+                Component::Sas => slot.sas = v,
             }
         }
         rows.push(ScoreRow {
@@ -568,6 +575,7 @@ pub struct ScoreImportReport {
 /// Masukkan nilai ke siswa yang cocok. Sel kosong di file TIDAK menghapus nilai lama.
 pub fn apply_scores(data: &mut AppData, sheet: ScoreSheet, classes: &[String]) -> ScoreImportReport {
     let wanted = wanted_set(classes);
+    let end_of_term = data.settings.grading.second_is_end_of_term();
     let mut report = ScoreImportReport {
         subjects: sheet.subjects.clone(),
         ..Default::default()
@@ -615,7 +623,8 @@ pub fn apply_scores(data: &mut AppData, sheet: ScoreSheet, classes: &[String]) -
             }
             for s in row.scores {
                 let entry = student.scores.entry(canonical_key(&s.label)).or_default();
-                for (val, slot) in [(s.ph, &mut entry.ph), (s.pts, &mut entry.pts)] {
+                let second = if end_of_term { s.sas.or(s.pts) } else { s.pts };
+                for (val, slot) in [(s.ph, &mut entry.ph), (second, &mut entry.pts)] {
                     match val {
                         Some(v) if (0.0..=100.0).contains(&v) => {
                             *slot = Some(v);
@@ -1136,6 +1145,27 @@ mod tests {
         assert_eq!(sheet.rows[0].class_name, "IX-1");
         assert_eq!(sheet.rows[0].scores[0].ph, Some(88.0));
         assert_eq!(sheet.rows[1].scores[0].pts, None);
+    }
+
+    #[test]
+    fn recap_with_sas_row_fills_the_second_score_when_it_is_named_sas() {
+        let s = |v: &str| Data::String(v.into());
+        let f = Data::Float;
+        let e = Data::Empty;
+        let grid: Grid = vec![
+            vec![s("NO."), s("NAMA SISWA"), s("IPA"), e.clone()],
+            vec![e.clone(), e.clone(), s("PH"), s("SAS")],
+            vec![s("IV-A"), e.clone(), e.clone(), e.clone()],
+            vec![f(1.0), s("MADE DEWI"), f(88.0), f(92.0)],
+        ];
+        let student = || crate::model::Student { id: "1".into(), name: "MADE DEWI".into(), class_name: "IV-A".into(), ..Default::default() };
+        let mut pts = AppData { students: vec![student()], ..Default::default() };
+        apply_scores(&mut pts, parse_scores(&grid).unwrap(), &["IV-A".into()]);
+        assert_eq!((pts.students[0].scores["IPA"].ph, pts.students[0].scores["IPA"].pts), (Some(88.0), None), "nilai kedua PTS: kolom SAS diabaikan");
+        let mut sas = AppData { students: vec![student()], ..Default::default() };
+        sas.settings.grading.second_label = "SAS".into();
+        apply_scores(&mut sas, parse_scores(&grid).unwrap(), &["IV-A".into()]);
+        assert_eq!(sas.students[0].scores["IPA"].pts, Some(92.0));
     }
 
     #[test]

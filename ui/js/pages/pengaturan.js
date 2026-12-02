@@ -6,6 +6,14 @@ import { PHRASE_CATEGORIES } from '../narrative.js';
 import { openSignatureEditor } from '../signature.js';
 import { atlExamplesFor } from '../atl-examples.js';
 
+// Nama nilai kedua. Datanya tetap satu kolom; hanya namanya yang berbeda per jenjang.
+const SECOND_LABELS = [
+  ['PTS', 'PTS — Penilaian Tengah Semester'],
+  ['STS', 'STS — Sumatif Tengah Semester'],
+  ['SAS', 'SAS — Sumatif Akhir Semester'],
+  ['PAS', 'PAS — Penilaian Akhir Semester'],
+];
+
 const newId = (prefix) => `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
 export async function render(ctx) {
@@ -293,6 +301,9 @@ export async function render(ctx) {
     const sum = h('span', { class: 'hint' });
     const updateSum = () => { sum.textContent = `Total bobot ${d.grading.weight_ph + d.grading.weight_pts}%, dihitung sebagai rata-rata berbobot.`; };
     updateSum();
+    const second = d.grading.second_label || 'PTS';
+    const secondWeight = num(`Bobot ${second} (%)`, d.grading, 'weight_pts', updateSum);
+    const secondLbl = secondWeight.querySelector('.lbl');
 
     // Logo & posisinya langsung disimpan, tapi HANYA bagian itu: diterapkan ke pengaturan yang
     // tersimpan, bukan ke draf. Perubahan lain di halaman ini yang belum diklik Simpan tetap
@@ -420,12 +431,16 @@ export async function render(ctx) {
         infoEditor(d)),
 
       set('penilaian', 'Rumus & predikat',
-        'Nilai akhir mapel = rata-rata berbobot PH dan PTS. Predikat ditentukan dari batas bawah: nilai ≥ batas bawah EE menjadi EE, dan seterusnya. Nilai di bawah predikat terendah tetap memakai predikat terendah tapi ditandai. Rentangnya dicetak sebagai keterangan di rapor.',
+        'Nilai akhir mapel = rata-rata berbobot PH dan nilai kedua (PTS, atau SAS untuk jenjang yang tidak melaksanakan PTS). Predikat ditentukan dari batas bawah: nilai ≥ batas bawah EE menjadi EE, dan seterusnya. Nilai di bawah predikat terendah tetap memakai predikat terendah tapi ditandai. Rentangnya dicetak sebagai keterangan di rapor.',
         h('div', { class: 'grid-3', style: { marginBottom: '16px' } },
+          h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Nilai kedua'),
+            h('select', { onchange: (e) => { d.grading.second_label = e.target.value; secondLbl.textContent = `Bobot ${e.target.value} (%)`; markDirty(); } },
+              SECOND_LABELS.map(([v, t]) => h('option', { value: v, selected: second === v }, t))),
+            h('span', { class: 'hint' }, 'SD yang tidak melaksanakan PTS memilih SAS. Namanya dipakai di tabel nilai, leger, dan template Excel.')),
           num('Bobot PH (%)', d.grading, 'weight_ph', updateSum),
-          num('Bobot PTS (%)', d.grading, 'weight_pts', updateSum),
-          h('div', { style: { alignSelf: 'end', paddingBottom: '6px' } }, check('Bulatkan nilai akhir (85,5 → 86)', d.grading, 'round_final'))),
-        h('div', { style: { margin: '-8px 0 16px' } }, sum),
+          secondWeight),
+        h('div', { style: { margin: '-8px 0 12px' } }, check('Bulatkan nilai akhir (85,5 → 86)', d.grading, 'round_final')),
+        h('div', { style: { margin: '0 0 16px' } }, sum),
         listEditor(d.grading.bands, [
           { key: 'code', label: 'Kode', width: '90px' },
           { key: 'label', label: 'Keterangan di rapor' },

@@ -5,7 +5,7 @@ import { importScoreWizard } from './score-import.js';
 
 const KIND = {
   students: { title: 'Impor data siswa', what: 'data siswa (ekspor Dapodik)' },
-  scores: { title: 'Impor nilai mapel', what: 'rekap nilai (kolom NAMA SISWA + baris PH/PTS)' },
+  scores: { title: 'Impor nilai mapel', what: 'rekap nilai (kolom NAMA SISWA + baris PH/PTS/SAS)' },
   attendance: { title: 'Impor absensi (kehadiran)', what: 'rekap absensi (kolom Nama + Sakit/Izin/Alpa atau Kehadiran)' },
 };
 

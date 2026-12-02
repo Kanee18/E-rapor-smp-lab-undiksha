@@ -167,11 +167,11 @@ struct Layout {
     title: &'static str,
     /// Isian di baris 2 (mis. "Mata pelajaran"): label + nilai awal.
     field: Option<(&'static str, String)>,
-    note: &'static str,
+    note: String,
     /// Kolom isian setelah kolom identitas: (judul, lebar).
-    cols: Vec<(&'static str, f64)>,
+    cols: Vec<(String, f64)>,
     guide_title: &'static str,
-    guide: Vec<&'static str>,
+    guide: Vec<String>,
 }
 
 fn layout(data: &AppData, req: &TemplateRequest) -> Layout {
@@ -185,19 +185,24 @@ fn layout(data: &AppData, req: &TemplateRequest) -> Layout {
         "• Sel yang dibiarkan kosong tidak menghapus isian yang sudah ada di aplikasi.",
         "• Template ini sama untuk SD, SMP, dan SMA.",
     ];
-    let with = |mut v: Vec<&'static str>| {
-        v.extend(common_end);
-        v
+    let with = |v: Vec<String>| -> Vec<String> { v.into_iter().chain(common_end.iter().map(|l| l.to_string())).collect() };
+    let lines = |v: &[&str]| -> Vec<String> { v.iter().map(|l| l.to_string()).collect() };
+    // nama nilai kedua dari Pengaturan: PTS, atau SAS untuk jenjang yang tidak melaksanakan PTS
+    let second = data.settings.grading.second().to_string();
+    let second_meaning = match second.to_uppercase().replace(' ', "").as_str() {
+        "PTS/SAS" => "nilai penilaian tengah semester (PTS). Jenjang yang tidak melaksanakan PTS, mis. SD, mengisi nilai SAS (sumatif akhir semester) di kolom ini",
+        "SAS" | "PAS" | "PSAS" | "UAS" => "nilai penilaian akhir semester",
+        _ => "nilai penilaian tengah semester",
     };
     match req.kind {
         TemplateKind::Students => Layout {
             sheet: "Data siswa",
             title: "TEMPLATE DATA SISWA · E-RAPORT",
             field: None,
-            note: "Isi satu baris untuk satu siswa. Urutan baris = nomor absen. Petunjuk lengkap ada di sheet \"Petunjuk\".",
-            cols: vec![("L/P", 7.0)],
+            note: "Isi satu baris untuk satu siswa. Urutan baris = nomor absen. Petunjuk lengkap ada di sheet \"Petunjuk\".".into(),
+            cols: vec![("L/P".into(), 7.0)],
             guide_title: "Cara mengisi template data siswa",
-            guide: with(vec![
+            guide: with(lines(&[
                 "1. Nama Siswa: nama lengkap sesuai Dapodik. Wajib diisi.",
                 "2. NIS dan NISN: isi minimal salah satu. Kolomnya berformat teks, jadi angka nol di depan NISN tidak hilang.",
                 "3. Kelas: nama kelas siswa. Satu file boleh berisi beberapa kelas.",
@@ -205,49 +210,49 @@ fn layout(data: &AppData, req: &TemplateRequest) -> Layout {
                 "5. Masukkan ke aplikasi: Data siswa → Impor dari Excel → pilih file ini → periksa → Impor.",
                 "",
                 "Contoh satu baris:   1  |  Adi Putra Wijaya  |  7001  |  0098765401  |  IX-1  |  L",
-            ]),
+            ])),
         },
         TemplateKind::Scores => Layout {
             sheet: "Nilai mapel",
             title: "TEMPLATE NILAI MAPEL · E-RAPORT",
             field: Some(("Mata pelajaran:", String::new())),
-            note: "Satu file untuk satu mata pelajaran. Tulis nama mapel di kotak kuning, lalu isi PH dan PTS (angka 0–100).",
-            cols: vec![("PH", 10.0), ("PTS", 10.0)],
+            note: format!("Satu file untuk satu mata pelajaran. Tulis nama mapel di kotak kuning, lalu isi PH dan {second} (angka 0–100)."),
+            cols: vec![("PH".into(), 10.0), (second.clone(), 10.0)],
             guide_title: "Cara mengisi template nilai mapel",
             guide: with(vec![
-                "1. Tulis nama mata pelajaran di kotak kuning (baris 2), mis. IPA, Matematika, Bahasa Indonesia. Satu file = satu mapel; boleh berisi beberapa kelas.",
-                "2. PH: rata-rata penilaian harian. PTS: nilai penilaian tengah semester. Isi angka 0–100; boleh desimal, mis. 87,5.",
-                "3. Nilai akhir dan predikat dihitung aplikasi (bobot PH/PTS di Pengaturan). Tidak perlu rumus di Excel.",
-                "4. Masukkan ke aplikasi: Nilai mapel → Impor nilai dari Excel → pilih file ini → periksa mapel & kelas → Periksa → Terapkan.",
+                "1. Tulis nama mata pelajaran di kotak kuning (baris 2), mis. IPA, Matematika, Bahasa Indonesia. Satu file = satu mapel; boleh berisi beberapa kelas.".into(),
+                format!("2. PH: rata-rata penilaian harian. {second}: {second_meaning}. Isi angka 0–100; boleh desimal, mis. 87,5."),
+                format!("3. Nilai akhir dan predikat dihitung aplikasi (bobot PH dan {second} di Pengaturan). Tidak perlu rumus di Excel."),
+                "4. Masukkan ke aplikasi: Nilai mapel → Impor nilai dari Excel → pilih file ini → periksa mapel & kelas → Periksa → Terapkan.".into(),
             ]),
         },
         TemplateKind::Projects => Layout {
             sheet: "Nilai proyek",
             title: "TEMPLATE NILAI PROYEK · E-RAPORT",
             field: Some(("Proyek:", project_label(data, req.project_id.as_deref()).unwrap_or_default())),
-            note: "Satu file untuk satu proyek. Tulis nama proyek di kotak kuning. Nilai: EE / ME / AE / BE (atau E, M, A, B, atau angka 0–100).",
-            cols: vec![("Understanding Level", 15.0), ("Inquiry & Research Skills", 15.0), ("Teacher Narrative Feedback (English)", 64.0)],
+            note: "Satu file untuk satu proyek. Tulis nama proyek di kotak kuning. Nilai: EE / ME / AE / BE (atau E, M, A, B, atau angka 0–100).".into(),
+            cols: vec![("Understanding Level".into(), 15.0), ("Inquiry & Research Skills".into(), 15.0), ("Teacher Narrative Feedback (English)".into(), 64.0)],
             guide_title: "Cara mengisi template nilai proyek",
-            guide: with(vec![
+            guide: with(lines(&[
                 "1. Tulis nama proyek di kotak kuning (baris 2), sama dengan nama atau tema proyek di aplikasi.",
                 "2. Understanding Level dan Inquiry & Research Skills: isi EE, ME, AE, atau BE. Boleh huruf awalnya saja (E, M, A, B) atau angka 0–100.",
                 "3. Teacher Narrative Feedback: bahasa Inggris, 2–4 kalimat. Boleh dikosongkan lalu dibuat di aplikasi dengan Draf otomatis.",
                 "4. Siswa yang tidak ikut proyek ini tidak perlu dicantumkan (atau biarkan nilainya kosong).",
                 "5. Masukkan ke aplikasi: Isi rapor → tab Nilai proyek → Impor nilai proyek dari Excel → pilih file ini → Periksa → Terapkan.",
-            ]),
+            ])),
         },
         TemplateKind::Attendance => Layout {
             sheet: "Absensi",
             title: "TEMPLATE ABSENSI · E-RAPORT",
             field: None,
-            note: "Isi JUMLAH HARI sakit, izin, dan alpa selama satu semester. Persentase kehadiran dihitung aplikasi.",
-            cols: vec![("Sakit", 9.0), ("Izin", 9.0), ("Alpa", 9.0)],
+            note: "Isi JUMLAH HARI sakit, izin, dan alpa selama satu semester. Persentase kehadiran dihitung aplikasi.".into(),
+            cols: vec![("Sakit".into(), 9.0), ("Izin".into(), 9.0), ("Alpa".into(), 9.0)],
             guide_title: "Cara mengisi template absensi",
-            guide: with(vec![
+            guide: with(lines(&[
                 "1. Sakit, Izin, Alpa: jumlah HARI selama semester (angka bulat). Kosong dianggap 0 hari.",
                 "2. Persentase kehadiran di rapor dihitung otomatis dari hari efektif, mis. 98% (Present).",
                 "3. Masukkan ke aplikasi: Isi rapor → Impor absensi Excel → pilih file ini → periksa hari efektif → Impor.",
-            ]),
+            ])),
         },
     }
 }
@@ -278,10 +283,11 @@ fn build(wb: &mut Workbook, data: &AppData, req: &TemplateRequest) -> Result<Tem
         ws.write_with_format(1, 1, *label, &st.label).map_err(xerr)?;
         ws.merge_range(1, 2, 1, 4, value, &st.field).map_err(xerr)?;
     }
-    ws.write_with_format(2, 0, lay.note, &st.muted).map_err(xerr)?;
-    for (c, (t, w)) in ID_COLS.iter().chain(lay.cols.iter()).enumerate() {
-        ws.write_with_format(HEADER_ROW, c as u16, *t, &st.head).map_err(xerr)?;
-        ws.set_column_width(c as u16, *w).map_err(xerr)?;
+    ws.write_with_format(2, 0, &lay.note, &st.muted).map_err(xerr)?;
+    let cols = ID_COLS.iter().map(|(t, w)| (*t, *w)).chain(lay.cols.iter().map(|(t, w)| (t.as_str(), *w)));
+    for (c, (t, w)) in cols.enumerate() {
+        ws.write_with_format(HEADER_ROW, c as u16, t, &st.head).map_err(xerr)?;
+        ws.set_column_width(c as u16, w).map_err(xerr)?;
     }
     ws.set_row_height(HEADER_ROW, 32).map_err(xerr)?;
 
@@ -383,7 +389,7 @@ fn build(wb: &mut Workbook, data: &AppData, req: &TemplateRequest) -> Result<Tem
     g.set_column_width(1, 110).map_err(xerr)?;
     g.write_with_format(1, 1, lay.guide_title, &st.guide_h).map_err(xerr)?;
     for (i, l) in lay.guide.iter().enumerate() {
-        g.write_with_format(3 + i as u32, 1, *l, &st.guide).map_err(xerr)?;
+        g.write_with_format(3 + i as u32, 1, l, &st.guide).map_err(xerr)?;
     }
     wb.push_worksheet(g);
     Ok(TemplateInfo { students: students.len() })
@@ -631,7 +637,9 @@ mod tests {
     fn generate_standard_templates() {
         let dir = std::env::var("ERAPORT_TEMPLATE_DIR").expect("ERAPORT_TEMPLATE_DIR");
         std::fs::create_dir_all(&dir).unwrap();
-        let d = AppData::default();
+        let mut d = AppData::default();
+        // template baku dipakai semua jenjang: kolom nilai kedua "PTS / SAS" (SD tanpa PTS mengisi SAS)
+        d.settings.grading.second_label = "PTS / SAS".into();
         for kind in [TemplateKind::Students, TemplateKind::Scores, TemplateKind::Projects, TemplateKind::Attendance] {
             write_template(&d, &req(kind, false), &Path::new(&dir).join(standard_file_name(kind))).unwrap();
         }

@@ -4,6 +4,7 @@ import { h, clear, enterAnim, icon, isMac, shortcut, tile, toast, errorText, ope
 import { STEP } from './steps.js';
 import { showLockScreen } from './lock.js';
 import { backupStatus } from './pages/data.js';
+import { checkForUpdates, checkOnStartup, showUpdateModal } from './updates.js';
 import * as beranda from './pages/beranda.js';
 import * as siswa from './pages/siswa.js';
 import * as nilai from './pages/nilai.js';
@@ -87,6 +88,10 @@ export const app = {
   lock: () => lockApp(),
   /** Pesan yang ditampilkan setelah aplikasi dibuka lagi. */
   notice: null,
+  /** Pembaruan yang tersedia ({ version, current, notes }) atau null. */
+  update: null,
+  /** Tombol "Cek pembaruan" di halaman Data & arsip. */
+  checkUpdates: () => checkForUpdates(app, { manual: true, beforeInstall: saveTyping, onFound: renderRail }),
 };
 
 const ROMAN = { I: 1, V: 5, X: 10, L: 50 };
@@ -179,6 +184,12 @@ function renderRail() {
       h('div', { class: 'rc-sub' }, `${app.data.students.length} siswa · ${app.classes().length} kelas`),
       h('div', { class: `rc-backup ${status}` }, backupText)),
   );
+  if (app.update) {
+    const u = app.update;
+    document.getElementById('rail-foot').prepend(
+      h('button', { type: 'button', class: 'rail-update', onclick: () => showUpdateModal(app, u, saveTyping) },
+        icon('download'), h('span', {}, h('b', {}, 'Versi baru tersedia'), h('small', {}, `E-Raport ${u.version} · klik untuk memperbarui`))));
+  }
   if (app.security.enabled) {
     document.getElementById('rail-foot').appendChild(
       h('button', { type: 'button', class: 'rail-lock', title: `Kunci aplikasi (${shortcut('L')})`, onclick: () => lockApp() },
@@ -320,6 +331,14 @@ async function openAfterUnlock() {
   route();
   if (app.notice) { toast(app.notice, 'error', 9000); app.notice = null; }
   optimizeStoredLogos();
+  checkOnStartup(app, { beforeInstall: saveTyping, onFound: renderRail });
+}
+
+/** Simpan isian yang sedang diketik (mis. sel nilai) sebelum aplikasi ditutup untuk diperbarui. */
+async function saveTyping() {
+  document.activeElement?.blur?.();
+  await wait(250);
+  if (leaveHandler) await Promise.race([leaveHandler({ force: true }), wait(3000)]).catch(() => {});
 }
 
 /** Perkecil logo lama di data.json yang ukurannya terlalu besar supaya halaman Cetak tidak berat. */

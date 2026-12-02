@@ -69,6 +69,8 @@ export async function render(ctx) {
         } catch (e) { toast(errorText(e), 'error'); }
       } })),
 
+    versionSection(app, section),
+
     section('Semester atau tahun ajaran baru',
       'Data semester ini disimpan sebagai arsip. Pengaturan (mapel, indikator, proyek, predikat, wali kelas) dibawa; nilai, ATL, proyek siswa, narasi, dan kehadiran dikosongkan.',
       button('Mulai semester baru…', { onClick: () => newTermModal(app, rerender) })),
@@ -346,4 +348,29 @@ function newTermModal(app, onDone) {
       } },
     ],
   });
+}
+
+/** Versi aplikasi + tombol cek pembaruan (pemeriksaan otomatis juga berjalan setiap aplikasi dibuka). */
+function versionSection(app, section) {
+  const version = h('b', {}, '…');
+  api.appVersion().then((v) => { version.textContent = v; }).catch(() => { version.textContent = '?'; });
+  const status = app.update
+    ? h('p', { class: 'note warn', style: { margin: '0 0 14px' } }, h('b', {}, `Versi baru ${app.update.version} tersedia. `), 'Klik Cek pembaruan untuk memasangnya.')
+    : null;
+  let busy = false;
+  return section('Versi aplikasi',
+    'Setiap kali dibuka (dan tersambung ke internet), E-Raport memeriksa versi terbaru. Kalau ada, muncul pemberitahuan; cukup klik "Perbarui sekarang". Data tidak berubah.',
+    status,
+    h('div', { class: 'row', style: { alignItems: 'center', gap: '16px' } },
+      h('span', {}, 'Versi terpasang: ', version),
+      button('Cek pembaruan', { onClick: async (e) => {
+        if (busy) return;
+        busy = true;
+        const btn = e?.currentTarget;
+        if (btn) { btn.disabled = true; btn.textContent = 'Memeriksa…'; }
+        try { await app.checkUpdates(); } finally {
+          busy = false;
+          if (btn) { btn.disabled = false; btn.textContent = 'Cek pembaruan'; }
+        }
+      } })));
 }

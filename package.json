@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "tauri dev",
     "build": "tauri build",
+    "rilis": "node scripts/rilis.mjs",
     "tauri": "tauri"
   },
   "devDependencies": {

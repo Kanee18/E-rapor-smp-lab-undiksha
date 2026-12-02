@@ -69,11 +69,23 @@ export function templateModal(app, opts = {}) {
   const projects = app.data.settings.projects;
   let projectId = opts.projectId || '';
   let withStudents = allClasses.length > 0;
+  // nilai kedua mengikuti Pengaturan: PTS, atau SAS untuk jenjang yang tidak melaksanakan PTS
+  const second = app.data.settings.grading.second_label || 'PTS';
+  const endOfTerm = ['SAS', 'PAS'].includes(second.toUpperCase());
+  const infoFor = (k) => (k !== 'scores' ? INFO[k] : {
+    ...INFO.scores,
+    what: `Satu file untuk satu mata pelajaran. Guru menulis nama mapel di kotak kuning, lalu mengisi PH dan ${second}.`,
+    cols: ['PH', second],
+    rules: [
+      `PH = rata-rata penilaian harian, ${second} = penilaian ${endOfTerm ? 'akhir' : 'tengah'} semester. Angka 0–100.`,
+      INFO.scores.rules[1],
+    ],
+  });
 
   const modal = openModal({ title: 'Template Excel', body: h('div'), wide: true });
 
   function draw() {
-    const info = INFO[kind];
+    const info = infoFor(kind);
     const tabs = h('div', { class: 'tabs', role: 'tablist' }, KINDS.map((k) => h('button', {
       type: 'button', role: 'tab', class: `tab${k.id === kind ? ' active' : ''}`, 'aria-selected': String(k.id === kind),
       onclick: () => { kind = k.id; draw(); },
@@ -125,7 +137,7 @@ export function templateModal(app, opts = {}) {
   }
 
   function preview() {
-    const info = INFO[kind];
+    const info = infoFor(kind);
     const cols = [...ID_COLS, ...info.cols];
     const students = sample(2);
     const ex = (t, c = '') => h('td', { class: `tpl-ex ${c}` }, t);
@@ -169,7 +181,7 @@ export function templateModal(app, opts = {}) {
         h('div', { class: 'note ok' }, h('b', {}, 'Template tersimpan. '),
           res.students ? `Daftar ${res.students} siswa sudah tercantum.` : 'Baris masih kosong, siap diisi guru.'),
         h('p', { class: 'hint', style: { wordBreak: 'break-all' } }, res.path),
-        h('p', {}, 'Bagikan file ini ke guru. Setelah diisi, masukkan lewat ', h('b', {}, INFO[kind].where), '.')));
+        h('p', {}, 'Bagikan file ini ke guru. Setelah diisi, masukkan lewat ', h('b', {}, infoFor(kind).where), '.')));
       modal.setActions([
         { label: 'Tampilkan di folder', kind: 'quiet', onClick: () => api.revealPath(res.path).catch((e) => toast(errorText(e), 'error')) },
         { label: 'Template lain', kind: 'quiet', onClick: () => draw() },

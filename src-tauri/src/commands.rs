@@ -63,7 +63,7 @@ fn ensure_unlocked(state: &State<'_, AppState>) -> Result<(), String> {
     Ok(())
 }
 
-fn lock<'a>(state: &'a State<'_, AppState>) -> Result<MutexGuard<'a, Store>, String> {
+pub(crate) fn lock<'a>(state: &'a State<'_, AppState>) -> Result<MutexGuard<'a, Store>, String> {
     ensure_unlocked(state)?;
     state
         .store
@@ -404,13 +404,13 @@ pub fn set_score(
     manual: Option<f64>,
 ) -> Result<StudentView, String> {
     validate_score(ph, "PH")?;
-    validate_score(pts, "PTS")?;
     validate_score(manual, "Nilai akhir manual")?;
     let ck = canonical_key(&key);
     if ck.is_empty() {
         return Err("Sumber nilai mapel belum diatur di Pengaturan".into());
     }
     let mut store = lock(&state)?;
+    validate_score(pts, store.data.settings.grading.second())?;
     let s = find_student(&mut store.data, &id)?;
     if ph.is_none() && pts.is_none() && manual.is_none() {
         s.scores.remove(&ck);

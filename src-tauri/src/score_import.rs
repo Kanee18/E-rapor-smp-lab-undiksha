@@ -95,7 +95,17 @@ pub struct FlexScoreReport {
 
 // ---------------------------------------------------------------- kata kunci judul
 
-const PART_WORDS: [(&str, &str); 24] = [
+const PART_WORDS: [(&str, &str); 32] = [
+    // kolom template baku "PTS / SAS": selalu nilai kedua
+    ("PTS SAS", "pts"),
+    // penilaian akhir semester: nilai kedua kalau di Pengaturan nilai kedua bernama SAS/PAS, selain itu diabaikan
+    ("SUMATIF AKHIR SEMESTER", "sas"),
+    ("PENILAIAN AKHIR SEMESTER", "sas"),
+    ("AKHIR SEMESTER", "sas"),
+    ("PSAS", "sas"),
+    ("SAS", "sas"),
+    ("PAS", "sas"),
+    ("UAS", "sas"),
     ("SUMATIF TENGAH SEMESTER", "pts"),
     ("PENILAIAN TENGAH SEMESTER", "pts"),
     ("TENGAH SEMESTER", "pts"),
@@ -318,6 +328,19 @@ pub fn guess_mapping(data: &AppData, grid: &Grid, sheet: &str, file_stem: &str) 
         let subject = if label.is_empty() { String::new() } else { subject_key(data, &label) };
         found.push((ScoreColumn { col: c, subject, part: hp.part.to_string() }, hp));
     }
+    // SAS/PAS: menjadi nilai kedua kalau nilai kedua bernama SAS/PAS (dan menggantikan kolom PTS
+    // kalau keduanya ada); kalau nilai kedua PTS, kolom SAS diabaikan.
+    let end_of_term = data.settings.grading.second_is_end_of_term();
+    let has_sas = found.iter().any(|(sc, _)| sc.part == "sas");
+    found.retain(|(sc, _)| match sc.part.as_str() {
+        "sas" => end_of_term,
+        "pts" => !(end_of_term && has_sas),
+        _ => true,
+    });
+    for (sc, hp) in found.iter_mut().filter(|(sc, _)| sc.part == "sas") {
+        sc.part = "pts".into();
+        hp.part = "pts";
+    }
     // per mapel: kolom rata-rata menggantikan kolom per ulangan; nilai akhir hanya dipakai
     // kalau tidak ada PH/PTS (supaya rumus bobot di Pengaturan tetap berlaku)
     let keep: Vec<ScoreColumn> = found
@@ -386,22 +409,22 @@ fn groups(m: &ScoreMapping) -> Vec<(String, String)> {
     out
 }
 
-fn part_label(p: &str) -> &'static str {
+fn part_label<'a>(p: &str, second: &'a str) -> &'a str {
     match p {
         "ph" => "PH",
-        "pts" => "PTS",
+        "pts" => second,
         _ => "Nilai akhir",
     }
 }
 
-fn parse_rows(grid: &Grid, m: &ScoreMapping) -> Result<(Vec<ParsedRow>, Vec<String>), String> {
+fn parse_rows(grid: &Grid, m: &ScoreMapping, second: &str) -> Result<(Vec<ParsedRow>, Vec<String>), String> {
     let name_col = m.name.ok_or("Pilih kolom Nama dulu")?;
     if m.scores.iter().any(|s| s.subject.trim().is_empty()) {
         return Err("Ada kolom nilai yang belum dipilih mapelnya".into());
     }
     let keys = groups(m);
     if keys.is_empty() {
-        return Err("Pilih minimal satu kolom nilai (mapel · PH / PTS / Nilai akhir)".into());
+        return Err(format!("Pilih minimal satu kolom nilai (mapel · PH / {second} / Nilai akhir)"));
     }
     let mut section: Option<String> = None;
     let mut rows = Vec::new();
@@ -437,7 +460,7 @@ fn parse_rows(grid: &Grid, m: &ScoreMapping) -> Result<(Vec<ParsedRow>, Vec<Stri
                 };
                 match v {
                     Some(v) if (0.0..=100.0).contains(&v) => got.push(v),
-                    _ => invalid.push(format!("Baris {} ({name}), {} {}: \"{t}\"", r + 1, k.0, part_label(&k.1))),
+                    _ => invalid.push(format!("Baris {} ({name}), {} {}: \"{t}\"", r + 1, k.0, part_label(&k.1, second))),
                 }
             }
             let avg = (!got.is_empty()).then(|| {
@@ -511,9 +534,9 @@ pub fn inspect(data: &AppData, path: &Path, sheet: &str, mapping: Option<ScoreMa
     let subjects = subject_choices(data, &m);
     let keys = groups(&m);
     let name_of = |k: &str| subjects.iter().find(|s| s.key == k).map(|s| s.name.clone()).unwrap_or_else(|| k.to_string());
-    let parts = keys.iter().map(|(s, p)| format!("{} · {}", name_of(s), part_label(p))).collect();
+    let parts = keys.iter().map(|(s, p)| format!("{} · {}", name_of(s), part_label(p, data.settings.grading.second()))).collect();
     let mut warnings = Vec::new();
-    let (rows, invalid) = match parse_rows(&grid, &m) {
+    let (rows, invalid) = match parse_rows(&grid, &m, data.settings.grading.second()) {
         Ok(x) => x,
         Err(e) => {
             return Ok(ScorePreview { columns, mapping: m, subjects, parts, class_source, total: 0, rows: vec![], classes: vec![], warnings: vec![e] })
@@ -559,6 +582,7 @@ fn apply_rows(data: &mut AppData, rows: Vec<ParsedRow>, invalid: Vec<String>, cl
     if classes.is_empty() {
         return Err("Pilih minimal satu kelas".into());
     }
+    let second = data.settings.grading.second().to_string();
     let known = known_classes(data);
     let chosen: Vec<String> = classes.iter().map(|c| resolve_class(&known, c)).collect();
     let mut report = FlexScoreReport { rows_read: rows.len(), invalid, ..Default::default() };
@@ -651,7 +675,7 @@ fn apply_rows(data: &mut AppData, rows: Vec<ParsedRow>, invalid: Vec<String>, cl
                     Some(old) if (old - v).abs() < 1e-9 => report.unchanged += 1,
                     old => {
                         if let Some(old) = old {
-                            report.overwritten.push(format!("{name}: {subject} {} {} → {}", part_label(&part), fmt_num(old), fmt_num(v)));
+                            report.overwritten.push(format!("{name}: {subject} {} {} → {}", part_label(&part, &second), fmt_num(old), fmt_num(v)));
                         }
                         *slot = Some(v);
                         report.values_set += 1;
@@ -673,7 +697,7 @@ fn apply_rows(data: &mut AppData, rows: Vec<ParsedRow>, invalid: Vec<String>, cl
 
 pub fn import(data: &mut AppData, path: &Path, sheet: &str, mapping: &ScoreMapping, classes: &[String]) -> Result<FlexScoreReport, String> {
     let grid = read_grid(path, sheet)?;
-    let (rows, invalid) = parse_rows(&grid, mapping)?;
+    let (rows, invalid) = parse_rows(&grid, mapping, data.settings.grading.second())?;
     apply_rows(data, rows, invalid, classes)
 }
 
@@ -734,10 +758,39 @@ mod tests {
         assert_eq!(m.scores.len(), 4, "{m:?}");
         assert_eq!(m.scores[2], ScoreColumn { col: 4, subject: "B. INDO".into(), part: "ph".into() }, "judul setara dengan mapel Pengaturan");
         assert_eq!((m.default_class.as_str(), src.as_str()), ("IX-1", "nama sheet"));
-        let (rows, invalid) = parse_rows(&g, &m).unwrap();
+        let (rows, invalid) = parse_rows(&g, &m, "PTS").unwrap();
         assert!(invalid.is_empty());
         assert_eq!(rows[0].values[2].1, Some(85.5));
         assert_eq!(rows[1].values[1].1, None, "\"-\" = kosong");
+    }
+
+    #[test]
+    fn sas_column_is_the_second_score_only_when_it_is_named_sas() {
+        let g: Grid = vec![
+            vec![s("No"), s("Nama Siswa"), s("IPA PH"), s("IPA PTS"), s("IPA Sumatif Akhir Semester")],
+            vec![n(1.0), s("Made Dewi Lestari"), n(80.0), n(70.0), n(90.0)],
+        ];
+        // nilai kedua = PTS: kolom SAS diabaikan
+        let (m, _) = guess_mapping(&data(), &g, "IX-1", "").unwrap();
+        let parts: Vec<(usize, &str)> = m.scores.iter().map(|c| (c.col, c.part.as_str())).collect();
+        assert_eq!(parts, [(2, "ph"), (3, "pts")]);
+        // nilai kedua = SAS (SD tanpa PTS): kolom SAS menjadi nilai kedua, menggantikan PTS
+        let mut d = data();
+        d.settings.grading.second_label = "SAS".into();
+        let (m, _) = guess_mapping(&d, &g, "IX-1", "").unwrap();
+        let parts: Vec<(usize, &str)> = m.scores.iter().map(|c| (c.col, c.part.as_str())).collect();
+        assert_eq!(parts, [(2, "ph"), (4, "pts")]);
+        // kolom template baku "PTS / SAS" selalu nilai kedua
+        assert_eq!(read_header("PTS SAS").unwrap().part, "pts");
+        assert_eq!(read_header("PTS SAS").unwrap().subject, "");
+        let rep = import_rows_for_test(&mut d, &g, &m);
+        let entry = d.students[0].scores.values().next().unwrap_or_else(|| panic!("{rep:?}"));
+        assert_eq!((entry.ph, entry.pts), (Some(80.0), Some(90.0)));
+    }
+
+    fn import_rows_for_test(d: &mut AppData, g: &Grid, m: &ScoreMapping) -> FlexScoreReport {
+        let (rows, invalid) = parse_rows(g, m, d.settings.grading.second()).unwrap();
+        apply_rows(d, rows, invalid, &["IX-1".to_string()]).unwrap()
     }
 
     #[test]
@@ -753,7 +806,7 @@ mod tests {
         assert_eq!(m.scores.iter().filter(|c| c.part == "ph").count(), 3);
         assert!(m.scores.iter().all(|c| c.subject == "IPA" && c.part != "final"), "{m:?}");
         assert_eq!((m.default_class.as_str(), src.as_str()), ("IX-1", "judul tabel"));
-        let (rows, _) = parse_rows(&g, &m).unwrap();
+        let (rows, _) = parse_rows(&g, &m, "PTS").unwrap();
         assert_eq!(rows[0].values, vec![(("IPA".into(), "ph".into()), Some(85.0)), (("IPA".into(), "pts".into()), Some(88.0))]);
 
         // ada kolom rata-rata → kolom per ulangan diabaikan
@@ -783,7 +836,7 @@ mod tests {
             ScoreColumn { col: 3, subject: "IPA".into(), part: "pts".into() },
         ]);
         assert_eq!(src, "judul kelas di tabel");
-        let (rows, _) = parse_rows(&g, &m).unwrap();
+        let (rows, _) = parse_rows(&g, &m, "PTS").unwrap();
         assert_eq!(rows.iter().map(|r| r.class_name.as_str()).collect::<Vec<_>>(), ["IX-1", "IX-2"]);
     }
 
@@ -805,7 +858,7 @@ mod tests {
             vec![s("I GEDE ARYA P."), Data::Empty, s("IX-1"), n(80.0), Data::Empty],
             vec![s("Kadek Citra"), Data::Empty, s("IX-2"), n(99.0), Data::Empty],
         ];
-        let (rows, invalid) = parse_rows(&g, &m).unwrap();
+        let (rows, invalid) = parse_rows(&g, &m, "PTS").unwrap();
         let r = apply_rows(&mut d, rows, invalid, &["IX-1".into()]).unwrap();
         assert_eq!(r.matched, 2);
         assert_eq!(r.values_set, 3);
@@ -826,7 +879,7 @@ mod tests {
             ..Default::default()
         };
         let g: Grid = vec![vec![s("Nama"), s("NA")], vec![s("Kadek Citra"), n(91.0)]];
-        let (rows, invalid) = parse_rows(&g, &m).unwrap();
+        let (rows, invalid) = parse_rows(&g, &m, "PTS").unwrap();
         let r = apply_rows(&mut d, rows, invalid, &["IX-1".into(), "IX-2".into()]).unwrap();
         assert_eq!(r.matched, 1);
         assert_eq!(d.students[2].scores["IPA"].manual, Some(91.0));

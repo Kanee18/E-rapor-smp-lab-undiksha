@@ -8,7 +8,8 @@ import { templateModal } from '../template-modal.js';
 export async function render(ctx) {
   const { app, content, actions, setTitle } = ctx;
   const g = app.data.settings.grading;
-  setTitle('Nilai mapel', `Nilai akhir = ${g.weight_ph}% PH + ${g.weight_pts}% PTS${g.round_final ? ', dibulatkan' : ''}, lalu menjadi predikat. Kolom Akhir boleh diisi manual untuk menggantikan rumus.`);
+  const second = g.second_label || 'PTS';
+  setTitle('Nilai mapel', `Nilai akhir = ${g.weight_ph}% PH + ${g.weight_pts}% ${second}${g.round_final ? ', dibulatkan' : ''}, lalu menjadi predikat. Kolom Akhir boleh diisi manual untuk menggantikan rumus.`);
   const rerender = async () => { await app.reload(); content.replaceChildren(); actions.replaceChildren(); await render(ctx); };
   actions.append(
     button('Template Excel', { kind: 'quiet', onClick: () => templateModal(app, { kind: 'scores' }) }),
@@ -41,18 +42,18 @@ export async function render(ctx) {
     subjects.map((s) => h('th', { class: 'group gl', colSpan: 4, title: s.source_key ? `Kolom sumber: ${s.source_key}` : 'Sumber nilai belum diatur' },
       s.name, s.source_key ? null : h('div', { class: 'small', style: { color: 'var(--warn)', fontFamily: 'var(--sans)' } }, 'sumber nilai belum diatur'))));
   const head2 = h('tr', {}, subjects.map(() => [
-    h('th', { class: 'sub r gl' }, 'PH'), h('th', { class: 'sub r' }, 'PTS'), h('th', { class: 'sub r' }, 'Akhir'), h('th', { class: 'sub c' }, 'Pred.')]));
+    h('th', { class: 'sub r gl' }, 'PH'), h('th', { class: 'sub r' }, second), h('th', { class: 'sub r' }, 'Akhir'), h('th', { class: 'sub c' }, 'Pred.')]));
 
   const body = h('tbody', {}, views.map((v, rowIdx) => h('tr', {},
     h('td', { class: 'sticky idx' }, rowIdx + 1),
     h('td', { class: 'sticky2 name' }, v.student.name),
-    v.subjects.map((sv, colIdx) => scoreCells(v.student.id, sv, rowIdx, colIdx, ranks)))));
+    v.subjects.map((sv, colIdx) => scoreCells(v.student.id, sv, rowIdx, colIdx, ranks, second)))));
   const sheet = content.appendChild(h('div', { class: 'sheet scroll cells-wrap' },
     h('table', { class: 'ledger cells' }, h('thead', {}, head1, head2), body)));
   if (!ctx.entering) swapIn(sheet); // ganti kelas: hanya tabel yang berganti
 }
 
-function scoreCells(studentId, sv, rowIdx, colIdx, ranks) {
+function scoreCells(studentId, sv, rowIdx, colIdx, ranks, second) {
   const disabled = !sv.source_key;
   const mk = (val, part, label) => h('input', {
     value: fmtNum(val), disabled, inputmode: 'decimal', 'aria-label': `${label} ${sv.name}`,
@@ -67,7 +68,7 @@ function scoreCells(studentId, sv, rowIdx, colIdx, ranks) {
     },
   });
   const ph = mk(sv.ph, 'ph', 'PH');
-  const pts = mk(sv.pts, 'pts', 'PTS');
+  const pts = mk(sv.pts, 'pts', second);
   const manual = mk(sv.manual, 'akhir', 'Nilai akhir');
   const stampCell = h('td', { class: 'c' }, stamp(sv.result, ranks));
   const paintFinal = () => {

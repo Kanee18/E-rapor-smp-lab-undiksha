@@ -237,8 +237,11 @@ pub fn normalize_info_fields(fields: &[InfoField]) -> Vec<InfoField> {
 pub struct GradingConfig {
     /// Bobot nilai harian (PH), dalam persen.
     pub weight_ph: f64,
-    /// Bobot nilai sumatif tengah semester (PTS), dalam persen.
+    /// Bobot nilai kedua (PTS, atau SAS di jenjang yang tidak melaksanakan PTS), dalam persen.
     pub weight_pts: f64,
+    /// Nama nilai kedua yang tampil di aplikasi, leger, dan template: "PTS", "STS", "SAS", atau "PAS".
+    /// Datanya tetap disimpan di kolom `pts`; hanya namanya yang berbeda.
+    pub second_label: String,
     /// Bulatkan nilai akhir ke bilangan bulat sebelum dikonversi (85,5 → 86).
     pub round_final: bool,
     pub bands: Vec<Band>,
@@ -249,9 +252,26 @@ impl Default for GradingConfig {
         Self {
             weight_ph: 50.0,
             weight_pts: 50.0,
+            second_label: "PTS".into(),
             round_final: true,
             bands: default_bands(),
         }
+    }
+}
+
+impl GradingConfig {
+    /// Nama nilai kedua ("PTS" kalau belum diatur).
+    pub fn second(&self) -> &str {
+        match self.second_label.trim() {
+            "" => "PTS",
+            t => t,
+        }
+    }
+
+    /// Nilai kedua adalah penilaian akhir semester (SAS / PAS): kolom SAS/PAS di Excel dibaca sebagai
+    /// nilai kedua. Kalau nilai kedua PTS, kolom SAS/PAS di Excel diabaikan.
+    pub fn second_is_end_of_term(&self) -> bool {
+        matches!(self.second().to_uppercase().as_str(), "SAS" | "PAS" | "PSAS" | "UAS")
     }
 }
 

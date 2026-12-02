@@ -19,6 +19,7 @@ pub mod score_import;
 pub mod security;
 pub mod student_flex;
 pub mod totp;
+mod updates;
 pub mod store;
 pub mod templates;
 pub mod view;
@@ -44,6 +45,7 @@ fn resolve_data_dir(app: &tauri::App) -> Result<PathBuf, Box<dyn std::error::Err
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let root = resolve_data_dir(app)?;
             // buka jenjang terakhir (SD / SMP / SMA); SMP = folder utama (data lama)
@@ -58,6 +60,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_data,
+            updates::app_version,
+            updates::check_update,
+            updates::install_update,
             commands::save_settings,
             commands::student_views,
             commands::save_student_identity,

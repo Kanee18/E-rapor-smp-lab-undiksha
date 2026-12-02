@@ -243,7 +243,7 @@ fn class_sheet(data: &AppData, class: &str, views: &[StudentView], f: &Formats) 
     let mut col = subj_start;
     for s in &st.subjects {
         ws.merge_range(gr, col, gr, col + 3, &s.name, &f.header)?;
-        for (i, label) in ["PH", "PTS", "Akhir", "Pred."].into_iter().enumerate() {
+        for (i, label) in ["PH", st.grading.second(), "Akhir", "Pred."].into_iter().enumerate() {
             ws.write_string_with_format(hr, col + i as u16, label, &f.header)?;
             set_w(&mut ws, col + i as u16, 6.5)?;
         }
@@ -300,9 +300,10 @@ fn class_sheet(data: &AppData, class: &str, views: &[StudentView], f: &Formats) 
         2,
         0,
         format!(
-            "Akhir = {}% PH + {}% PTS. Predikat berlatar merah = nilai akhir di bawah {lowest} (di rapor tetap tercetak predikat terendah).",
+            "Akhir = {}% PH + {}% {}. Predikat berlatar merah = nilai akhir di bawah {lowest} (di rapor tetap tercetak predikat terendah).",
             crate::grading::fmt_num(st.grading.weight_ph),
-            crate::grading::fmt_num(st.grading.weight_pts)
+            crate::grading::fmt_num(st.grading.weight_pts),
+            st.grading.second()
         ),
         &f.muted,
     )?;

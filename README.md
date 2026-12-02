@@ -119,6 +119,9 @@ dan tab Nilai proyek), opsional dengan daftar siswa sudah tercantum. Kode: `src-
 | BE — Below Expectations | 80–85 |
 
 - Nilai akhir = 50% PH + 50% PTS, lalu dibulatkan (85,5 → 86).
+- Nama nilai kedua bisa diganti per jenjang di **Pengaturan → Rumus & predikat → Nilai kedua**
+  (PTS / STS / SAS / PAS), mis. SD yang tidak melaksanakan PTS memakai **SAS**. Tabel nilai, leger,
+  dan template Excel ikut memakai nama itu; kolom SAS di file Excel dibaca sebagai nilai kedua.
 - Predikat ditentukan dari **batas bawah**, jadi tidak ada nilai yang "jatuh di celah".
 - Nilai **di bawah 80** tetap dicetak BE, tetapi ditandai di aplikasi karena aturannya belum ditentukan.
 - Rentang predikat dicetak sebagai keterangan di bawah bagian 3 rapor.
@@ -130,7 +133,8 @@ Prasyarat: Rust (MSVC), Node.js, Visual Studio Build Tools (C++), dan WebView2 (
 ```bash
 npm install          # hanya untuk Tauri CLI
 npm run dev          # jalankan aplikasi
-npm run build        # buat installer → src-tauri/target/release/bundle/nsis/
+npm run build        # buat installer → src-tauri/target/release/bundle/nsis/ (tanpa file pembaruan)
+npm run rilis -- 0.2.1 "catatan"   # rilis untuk guru, lihat "Pembaruan otomatis" di bawah
 cd src-tauri && cargo test   # unit test (termasuk impor file contoh di berkas_atau_template/)
 ```
 
@@ -142,22 +146,64 @@ cargo run --example contoh_rapor -- "../berkas_atau_template/Contoh rekap nilai 
 ```
 
 Untuk uji coba tanpa mengganggu data asli, jalankan dengan variabel lingkungan
-`ERAPORT_DATA_DIR=<folder lain>`.
+`ERAPORT_DATA_DIR=<folder lain>`. `ERAPORT_UPDATE_URL=<alamat latest.json>` mengganti alamat
+pemeriksaan pembaruan (untuk uji coba pembaruan).
+
+## Pembaruan otomatis & merilis versi baru
+
+Setiap kali dibuka (dan tersambung ke internet), E-Raport membaca
+`https://github.com/Kanee18/E-rapor-smp-lab-undiksha/releases/latest/download/latest.json`.
+Kalau ada versi yang lebih baru, muncul jendela **Pembaruan tersedia** beserta catatan rilisnya.
+Guru cukup klik **Perbarui sekarang**: data dibackup (`backup\sebelum-pembaruan-*.json`),
+pembaruan diunduh, tanda tangannya dicek, lalu dipasang dan aplikasi terbuka lagi. Data di
+Dokumen tidak berubah. Tanpa internet tidak muncul apa-apa. Di **Data & arsip → Versi aplikasi**
+ada nomor versi dan tombol **Cek pembaruan**. Berlaku untuk Windows dan Mac.
+
+**Persiapan sekali saja (pemilik repo):**
+1. Kunci tanda tangan pembaruan ada di `C:\Users\<nama>\.tauri\e-raport-updater.key` (tanpa kata
+   sandi; kunci publiknya ada di `src-tauri/tauri.conf.json`). **Simpan salinannya di tempat aman**
+   (mis. flashdisk). Kalau kunci ini hilang, aplikasi yang sudah terpasang tidak bisa diperbarui lagi
+   dan guru harus memasang ulang secara manual. Jangan pernah di-commit.
+2. GitHub → repo → **Settings → Secrets and variables → Actions → New repository secret**:
+   nama `TAURI_SIGNING_PRIVATE_KEY`, isinya seluruh isi file `e-raport-updater.key`.
+3. Repo harus **public**, karena aplikasi mengunduh pembaruan dari Releases tanpa login.
+
+**Merilis versi baru** (setelah semua perubahan di-commit):
+
+```bash
+npm run rilis -- 0.2.1 "Nilai kedua bisa diganti SAS. Perbaikan impor Excel."
+```
+
+Perintah ini mengganti nomor versi di semua file, membuat commit + tag `v0.2.1` (catatannya
+tampil di jendela pembaruan guru), lalu push. Workflow **Rilis** (`.github/workflows/release.yml`)
+kemudian menjalankan unit test, membuat installer Windows dan Mac, menandatanganinya, dan
+menerbitkannya di **Releases** beserta `latest.json` (±30 menit, pantau di tab **Actions**).
+Kalau ada yang gagal, rilis tidak diterbitkan dan aplikasi guru tidak terpengaruh.
+
+Pemasangan pertama (atau guru baru): unduh installer dari halaman **Releases** repo
+(`E-Raport_<versi>_x64-setup.exe` untuk Windows, `.dmg` untuk Mac). Versi 0.1.0 belum bisa
+memeriksa pembaruan, jadi guru yang masih memakai 0.1.0 perlu memasang versi baru secara manual
+sekali; setelah itu pembaruan berjalan dari dalam aplikasi.
 
 ## Versi MacBook
 
-Aplikasi Mac hanya bisa dibuat di macOS, jadi dibuat di server macOS GitHub:
-GitHub → **Actions** → **Build macOS** → **Run workflow** (`.github/workflows/build-macos.yml`).
-Setelah ±20 menit, unduh dari bagian *Artifacts*: `E-Raport-macOS` (file `.dmg`, satu file untuk
-Mac Intel dan Apple Silicon, macOS 11 ke atas) dan `uji-macos-screenshot` (aplikasi dibuka di
-server macOS). Workflow juga menjalankan semua unit test di macOS, termasuk membuat PDF lewat Chrome.
+Aplikasi Mac hanya bisa dibuat di macOS, jadi dibuat di server macOS GitHub. Untuk guru, file
+`.dmg` (satu file untuk Mac Intel dan Apple Silicon, macOS 11 ke atas) ikut terbit otomatis di
+**Releases** setiap rilis (lihat "Pembaruan otomatis" di atas), dan pembaruan berikutnya berjalan
+dari dalam aplikasi seperti di Windows.
+
+Build uji tanpa merilis: GitHub → **Actions** → **Build macOS** → **Run workflow**
+(`.github/workflows/build-macos.yml`). Setelah ±20 menit, unduh dari bagian *Artifacts*:
+`E-Raport-macOS` (`.dmg`) dan `uji-macos-screenshot` (aplikasi dibuka di server macOS). Workflow
+juga menjalankan semua unit test di macOS, termasuk membuat PDF lewat Chrome.
 
 Memasang di MacBook guru:
 1. Buka file `.dmg`, seret **E-Raport** ke folder **Applications**.
 2. Aplikasi belum ditandatangani Apple (perlu akun Apple Developer, $99/tahun), jadi saat pertama
    dibuka macOS menolak ("tidak dapat memverifikasi…"). Klik **Selesai**, lalu buka
    **Pengaturan Sistem → Privasi & Keamanan**, gulir ke bawah, klik **Tetap Buka** (Open Anyway),
-   masukkan kata sandi Mac. Cukup sekali. (Cara cepat lewat Terminal: `xattr -cr /Applications/E-Raport.app`.)
+   masukkan kata sandi Mac. Cukup sekali; pembaruan dari dalam aplikasi seharusnya tidak memunculkan
+   peringatan ini lagi. (Cara cepat lewat Terminal: `xattr -cr /Applications/E-Raport.app`.)
 3. Saat diminta akses ke folder **Dokumen**, klik **Izinkan** (data tersimpan di Dokumen/E-Raport).
 
 Perbedaan di Mac: tombol pintas memakai ⌘ (⌘L mengunci aplikasi). **Cetak / Simpan PDF** membuat
@@ -178,7 +224,9 @@ Semua data ada di **`Dokumen\E-Raport\`**:
 - Backup ke flashdisk tersimpan di `<flashdisk>\E-Raport backup\`.
 - `template-rapor.html` (opsional): desain rapor kustom. Buat lewat Pengaturan → Desain rapor.
 
-Untuk pindah laptop, salin seluruh folder itu.
+Untuk pindah laptop: pasang E-Raport di laptop baru, pilih jenjangnya, lalu **Data & arsip →
+Pilih file backup…** dan pilih file backup dari flashdisk (satu file per jenjang). Bisa juga
+dengan menyalin seluruh folder di atas.
 
 ## Struktur kode
 

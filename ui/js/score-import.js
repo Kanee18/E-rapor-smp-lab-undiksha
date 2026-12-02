@@ -10,7 +10,7 @@ const ID_FIELDS = [
   ['nis', 'NIS (opsional)', false],
   ['class', 'Kelas (opsional)', false],
 ];
-const PARTS = [['ph', 'PH'], ['pts', 'PTS'], ['final', 'Nilai akhir']];
+const parts = (app) => [['ph', 'PH'], ['pts', app.data.settings.grading.second_label || 'PTS'], ['final', 'Nilai akhir']];
 
 /**
  * @param {object} app
@@ -100,7 +100,7 @@ export async function importScoreWizard(app, { path, scans, sheet, modal, onDone
     const options = (cur) => [
       h('option', { value: '', selected: !cur }, '— bukan nilai —'),
       ...preview.subjects.map((s) => h('optgroup', { label: s.on_report ? s.name : `${s.name} (belum di rapor)` },
-        PARTS.map(([p, t]) => h('option', { value: JSON.stringify([s.key, p]), selected: cur && cur.subject === s.key && cur.part === p }, `${s.name} · ${t}`)))),
+        parts(app).map(([p, t]) => h('option', { value: JSON.stringify([s.key, p]), selected: cur && cur.subject === s.key && cur.part === p }, `${s.name} · ${t}`)))),
     ];
     const cols = scoreColumns();
     const scoreTable = h('div', { class: 'sheet scroll', style: { maxHeight: '260px' } }, h('table', { class: 'ledger' },

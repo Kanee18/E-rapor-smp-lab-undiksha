@@ -5,6 +5,10 @@ const invoke = (cmd, args) => window.__TAURI__.core.invoke(cmd, args);
 
 export const api = {
   getData: () => invoke('get_data'),
+  appVersion: () => invoke('app_version'),
+  checkUpdate: () => invoke('check_update'),
+  /** @param {object} channel window.__TAURI__.core.Channel untuk kemajuan unduhan */
+  installUpdate: (channel) => invoke('install_update', { on_progress: channel }),
   listLevels: () => invoke('list_levels'),
   switchLevel: (id, copySettings) => invoke('switch_level', { id, copy_settings: copySettings }),
   moveClassesToLevel: (classes, target) => invoke('move_classes_to_level', { classes, target }),
