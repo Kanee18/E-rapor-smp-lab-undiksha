@@ -1,6 +1,6 @@
 [package]
 name = "e-raport"
-version = "0.1.0"
+version = "0.2.0"
 description = "E-Raport National Plus Class"
 edition = "2021"
 default-run = "e-raport"
