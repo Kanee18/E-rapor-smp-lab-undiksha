@@ -128,13 +128,14 @@ export async function importScoreWizard(app, { path, scans, sheet, modal, onDone
       preview.columns.map((c) => h('option', { value: String(c.index), selected: mapping[key] === c.index }, colLabel(c))))));
 
     const options = (cur) => [
+      cur && !cur.subject ? h('option', { value: JSON.stringify(['', cur.part]), selected: true }, '— pilih mapel —') : null,
       h('option', { value: '', selected: !cur }, '— bukan nilai —'),
       ...preview.subjects.map((s) => h('optgroup', { label: s.on_report ? s.name : `${s.name} (belum di rapor)` },
         PARTS.map(([p, t]) => h('option', { value: JSON.stringify([s.key, p]), selected: cur && cur.subject === s.key && cur.part === p }, `${s.name} · ${t}`)))),
     ];
     const cols = scoreColumns();
     const scoreTable = h('div', { class: 'sheet scroll', style: { maxHeight: '260px' } }, h('table', { class: 'ledger' },
-      h('thead', {}, h('tr', {}, h('th', { style: { width: '46px' } }, 'Kolom'), h('th', {}, 'Judul di file'), h('th', {}, 'Contoh isi'), h('th', { style: { width: '240px' } }, 'Masuk sebagai'))),
+      h('thead', {}, h('tr', {}, h('th', { style: { width: '46px' } }, 'Kolom'), h('th', {}, 'Judul di file'), h('th', {}, 'Contoh isi'), h('th', { style: { width: '320px' } }, 'Masuk sebagai'))),
       h('tbody', {}, cols.length
         ? cols.map((c) => {
           const cur = mapping.scores.find((s) => s.col === c.index);
@@ -147,6 +148,21 @@ export async function importScoreWizard(app, { path, scans, sheet, modal, onDone
               skipped ? h('div', { class: 'small muted' }, `tidak diimpor (nilai kedua = ${preview.second_used})`) : null));
         })
         : h('tr', {}, h('td', { colspan: 4, class: 'muted' }, 'Tidak ada kolom berisi angka di sheet ini.')))));
+
+    // nilai tanpa nama mapel (kotak mapel di Excel lupa diisi): ditanyakan sekali untuk semua kolomnya
+    const setGroup = (cols, subject) => {
+      mapping = { ...mapping, scores: subject === null
+        ? mapping.scores.filter((s) => !cols.includes(s.col))
+        : mapping.scores.map((s) => (cols.includes(s.col) ? { ...s, subject } : s)) };
+      reload();
+    };
+    const used = new Set(mapping.scores.map((s) => s.subject));
+    const ask = preview.unnamed.map((u) => h('div', { class: 'note warn stack ask-subject', style: { gap: '8px' } },
+      h('div', {}, h('b', {}, `Kolom ${u.letters} berisi nilai, tetapi nama mapelnya belum ditulis di Excel. `), 'Ini nilai mapel apa?'),
+      h('select', { 'aria-label': `Mapel untuk kolom ${u.letters}`, style: { maxWidth: '360px' }, onchange: (e) => setGroup(u.cols, e.target.value === '-' ? null : e.target.value) },
+        h('option', { value: '', selected: true, disabled: true }, '— pilih mapel —'),
+        preview.subjects.filter((s) => !used.has(s.key)).map((s) => h('option', { value: s.key }, s.on_report ? s.name : `${s.name} (belum di rapor)`)),
+        h('option', { value: '-' }, 'Lewati kolom ini'))));
 
     const classField = mapping.class == null
       ? h('label', { class: 'field', style: { maxWidth: '420px' } },
@@ -168,17 +184,32 @@ export async function importScoreWizard(app, { path, scans, sheet, modal, onDone
       h('div', { class: 'grid-3' }, classes.map((c) => h('label', { class: 'check' },
         h('input', { type: 'checkbox', checked: chosen.has(c), onchange: (e) => { classesTouched = true; e.target.checked ? chosen.add(c) : chosen.delete(c); } }), c))));
 
-    const table = h('div', { class: 'sheet scroll', style: { maxHeight: '220px' } }, h('table', { class: 'ledger' },
-      h('thead', {}, h('tr', {}, ['Baris', 'Nama', 'Kelas', ...preview.parts].map((t) => h('th', {}, t)))),
+    // judul dua tingkat seperti di template: nama mapel di atas PH dan nilai keduanya
+    const groups = [];
+    for (const title of preview.parts) {
+      const at = title.lastIndexOf(' · ');
+      const name = title.slice(0, at);
+      if (groups.at(-1)?.name !== name) groups.push({ name, parts: [] });
+      groups.at(-1).parts.push(title.slice(at + 3));
+    }
+    const starts = new Set(); // kolom pertama tiap mapel, diberi garis pemisah
+    groups.reduce((n, g) => { starts.add(n); return n + g.parts.length; }, 0);
+    const edge = (i) => (starts.has(i) ? ' gl' : '');
+    const table = h('div', { class: 'sheet scroll', style: { maxHeight: '260px' } }, h('table', { class: 'ledger score-prev' },
+      h('thead', {},
+        h('tr', {}, ['Baris', 'Nama', 'Kelas'].map((t) => h('th', { rowSpan: groups.length ? 2 : 1 }, t)),
+          groups.map((g) => h('th', { class: 'group', colSpan: g.parts.length }, g.name))),
+        groups.length ? h('tr', {}, groups.flatMap((g) => g.parts).map((t, i) => h('th', { class: `sub${edge(i)}` }, t))) : null),
       h('tbody', {}, preview.rows.map((r) => h('tr', {},
         h('td', { class: 'tabular muted' }, r.row), h('td', { class: 'name' }, r.name), h('td', {}, val(r.class_name)),
-        r.values.map((v) => h('td', { class: 'tabular' }, val(v))))))));
+        r.values.map((v, i) => h('td', { class: `tabular c${edge(i)}` }, val(v))))))));
 
     modal.setBody(h('div', { class: 'stack' },
       h('p', { class: 'hint' }, 'File: ', h('b', {}, path)),
       sheetPicker,
       h('p', { class: 'hint' }, 'Kolom ditebak otomatis dari judul dan isinya. Cek pratinjau di bawah; kalau ada yang keliru, ganti pilihannya. Beberapa kolom PH untuk mapel yang sama (mis. NH 1, NH 2, NH 3) otomatis dirata-rata.'),
       h('div', { class: 'map-grid' }, idSelects),
+      ask,
       h('div', {}, h('div', { class: 'eyebrow', style: { marginBottom: '8px' } }, 'Kolom nilai'), scoreTable),
       secondChoice(preview.second_kinds, preview.second_used, current, (k) => { secondPick = k; reload(); }),
       classField,
@@ -196,6 +227,11 @@ export async function importScoreWizard(app, { path, scans, sheet, modal, onDone
   const run = (apply) => api.importScoresMapped(path, sheetName, mapping, classes.filter((c) => chosen.has(c)), apply, preview.second_used);
 
   async function check() {
+    if (preview.unnamed.length) {
+      toast(`Pilih dulu mapel untuk kolom ${preview.unnamed[0].letters}`, 'error');
+      modal.dlg.querySelector('.ask-subject')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      return;
+    }
     if (!chosen.size) { toast('Pilih minimal satu kelas', 'error'); return; }
     modal.setActions([{ label: 'Memeriksa…', disabled: true }]);
     let rep;

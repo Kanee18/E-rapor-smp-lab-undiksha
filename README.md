@@ -13,15 +13,19 @@ dalam format Excel yang sudah biasa dipakai, atau mengisinya langsung di aplikas
   Sumbernya `Panduan-Lengkap-E-Raport.html`, dengan gambar di `panduan/gambar/` (data siswa fiktif).
 - `panduan/Panduan-Guru-E-Raport.pdf`: ringkasan 2 halaman untuk dicetak dan ditempel.
 - Video tutorial `Tutorial-E-Raport.mp4` (±26 menit, bernarasi) **tidak disimpan di repo** karena ukurannya besar.
-  Bagikan lewat flashdisk, Google Drive, atau YouTube (unlisted).
+  Bagikan lewat flashdisk, Google Drive, atau YouTube (unlisted). Bagian template nilai mapel di video masih
+  memakai susunan lama.
 
 ## Template Excel baku untuk guru
 
 Folder `template-excel/` berisi empat template kosong yang **sama untuk SD, SMP, dan SMA**:
-`Template 1 - Data Siswa`, `Template 2 - Nilai Mapel` (satu file per mapel, nama mapel di kotak kuning),
-`Template 3 - Nilai Proyek` (satu file per proyek), dan `Template 4 - Absensi`. Lima kolom pertama selalu
-No · Nama Siswa · NIS · NISN · Kelas. File yang diisi guru langsung terbaca impor aplikasi
-(nama mapel bahasa Indonesia seperti "Matematika" dikenali). Setiap file punya sheet *Petunjuk*.
+`Template 1 - Data Siswa`, `Template 2 - Nilai Mapel`, `Template 3 - Nilai Proyek` (satu file per proyek),
+dan `Template 4 - Absensi`. Lima kolom pertama selalu No · Nama Siswa · NIS · NISN · Kelas. File yang diisi
+guru langsung terbaca impor aplikasi. Setiap file punya sheet *Petunjuk*.
+
+Di **Template 2** nama mapel ditulis di kotak kuning, tepat di atas kolom PH dan PTS / SAS-nya. Ada 12 kotak siap
+pakai, jadi guru yang memegang beberapa mapel cukup melanjutkan ke kotak sebelahnya; kotak yang tidak dipakai
+dibiarkan. Susunan lama (satu file satu mapel, `Mata pelajaran:` di baris 2) masih bisa diimpor.
 
 Template yang sama juga bisa disimpan dari aplikasi (tombol **Template Excel** di Data siswa, Nilai mapel,
 dan tab Nilai proyek), opsional dengan daftar siswa sudah tercantum. Kode: `src-tauri/src/templates.rs`,
@@ -40,6 +44,10 @@ dan tab Nilai proyek), opsional dengan daftar siswa sudah tercantum. Kode: `src-
 2. **Nilai Mapel**: impor rekap nilai (kolom `NAMA SISWA` + baris `PH`/`PTS`, seperti sheet
    *Data Nilai Kls 7 8,9*). Nama yang disingkat atau salah ketik dicocokkan otomatis
    dan dilaporkan untuk dicek. Nilai juga bisa diedit langsung di tabel.
+   **Nama mapel tidak harus sama persis** (`src-tauri/src/subjects.rs`): `B. INDO`, "Indo", "Indonesia", dan
+   "Bahasa Indonesia" dianggap mapel yang sama, baik di judul kolom Excel, di kotak kuning template, maupun di
+   Pengaturan → Mapel → *Sumber nilai* (boleh dikosongkan). Jendela impor menampilkan setiap mapel diisi dari
+   kolom mana. Kalau nama mapelnya tidak ditulis di Excel, aplikasi menanyakannya.
    File guru yang susunannya lain (judul satu baris "IPA PH", satu sheet per mapel dengan
    NH 1/NH 2/Rata-rata NH/PTS, angka berkoma, kelas di judul atau nama sheet) dibaca lewat
    *Atur kolom sendiri* (`src-tauri/src/score_import.rs`): kolom ditebak, bisa dikoreksi, beberapa
@@ -58,7 +66,8 @@ dan tab Nilai proyek), opsional dengan daftar siswa sudah tercantum. Kode: `src-
      tempel dari Excel, atau *Impor nilai proyek dari Excel* (`src-tauri/src/project_import.rs`): kolom
      ditebak dari judul/isi (EE/E/angka), proyek ditebak dari nama sheet/judul, nama dicocokkan
      (persis → singkatan → nama dipendekkan → mirip), pratinjau perubahan & isian yang tertimpa
-     sebelum diterapkan; sel kosong tidak menghapus.
+     sebelum diterapkan; sel kosong tidak menghapus. *Hapus nilai proyek…* mengosongkan satu proyek
+     (atau semua proyek) di kelas yang dipilih; narasinya boleh disimpan, data dibackup dulu.
    - **Indikator ATL per predikat**: Pengaturan → ATL, tiap atribut punya teks untuk EE/ME/AE/BE
      (`AtlConfig.levels`); rapor mencetak teks sesuai predikat siswa, kosong = indikator umum.
    - **Kotak identitas siswa**: Pengaturan → Kotak identitas siswa. Label tiap baris (Student Name,
@@ -129,7 +138,8 @@ dan tab Nilai proyek), opsional dengan daftar siswa sudah tercantum. Kode: `src-
   menanyakan mana yang dipakai; hanya kolom itu yang diimpor. Kolom "PTS / SAS" di template baku
   masuk ke nilai kedua yang sedang dipakai.
 - Salah impor? **Nilai mapel → Kosongkan nilai PAS…** menghapus nilai kedua yang sedang dipakai di
-  kelas yang dipilih (PH dan nilai lainnya tidak berubah; data dibackup dulu).
+  kelas yang dipilih (PH dan nilai lainnya tidak berubah; data dibackup dulu). Untuk nilai proyek:
+  **Isi rapor → Nilai proyek → Hapus nilai proyek…**
 - Nilai proyek boleh ditulis EE/ME/AE/BE, huruf awalnya, atau angka 0–100; angka dijadikan predikat
   dengan rentang yang sama (mis. 92 → ME).
 - Predikat ditentukan dari **batas bawah**, jadi tidak ada nilai yang "jatuh di celah".
@@ -228,7 +238,8 @@ Semua data ada di **`Dokumen\E-Raport\`**:
 
 - `data.json`: seluruh data (siswa, nilai, isian rapor, pengaturan), ditulis secara atomik.
 - `backup\harian-YYYY-MM-DD.json`: salinan otomatis setiap hari aplikasi dibuka (30 hari terakhir).
-  `backup\sebelum-pulih-*.json` / `sebelum-semester-baru-*.json`: salinan sebelum data diganti.
+  `backup\sebelum-pulih-*.json`, `sebelum-semester-baru-*.json`, `sebelum-hapus-nilai-proyek-*.json`, dan
+  `sebelum-*` lainnya: salinan sebelum data diganti atau dihapus.
 - `arsip\<nama>.json`: data semester yang sudah diarsipkan.
 - `form\`: form Excel untuk fasilitator.
 - Backup ke flashdisk tersimpan di `<flashdisk>\E-Raport backup\`.
@@ -246,10 +257,13 @@ src-tauri/src/
   grading.rs    rumus nilai akhir & konversi angka → predikat
   names.rs      pencocokan nama (persis / singkatan / salah ketik)
   importer.rs   baca Excel (calamine), deteksi sheet & kelas, gabung ke data
+  subjects.rs   mengenali mapel yang sama walau ditulis berbeda (B. INDO = Bahasa Indonesia)
+  score_import.rs    impor nilai mapel dari Excel guru dengan susunan bebas (kolom ditebak)
+  templates.rs  template Excel baku untuk guru
   forms.rs      form Excel untuk fasilitator (rust_xlsxwriter) + impor kembali
   leger.rs      leger kelas + rekap predikat ke Excel
   roster.rs     daftar kelas yang diisi di aplikasi + ekspor daftar siswa ke Excel
-  project_import.rs  impor nilai proyek dari Excel guru (kolom ditebak)
+  project_import.rs  impor nilai proyek dari Excel guru (kolom ditebak) + hapus nilai proyek
   pdf.rs        PDF per siswa lewat Edge headless
   view.rs       hasil hitungan per siswa (dipakai layar & rapor)
   report.rs     render rapor HTML (minijinja) dari templates/report.html

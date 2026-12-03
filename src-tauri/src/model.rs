@@ -484,6 +484,10 @@ pub fn migrate(data: &mut AppData) {
         }
     }
     data.version = DATA_VERSION;
+    // "Sumber nilai" yang kosong diisi, dan nilai yang tersimpan dengan tulisan lain untuk mapel yang
+    // sama ("B. INDO" ↔ "Indo") disatukan ke mapelnya.
+    crate::subjects::fill_sources(&mut data.settings.subjects);
+    crate::subjects::relink(data);
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -711,6 +715,20 @@ mod tests {
         migrate(&mut d);
         let e = &d.students[0].scores["IPA"];
         assert_eq!((e.pts, e.sas), (Some(90.0), None));
+    }
+
+    #[test]
+    fn opening_old_data_reconnects_scores_to_their_subject() {
+        // rekap sudah diimpor ("B. INDO"), tetapi "Sumber nilai" diisi "Indo" atau dikosongkan → kolomnya tampil kosong
+        for source in ["Indo", "bahasa Indonesia", ""] {
+            let mut d = AppData::default();
+            d.settings.subjects[1].source_key = source.into();
+            d.score_columns = vec!["B. INDO".into()];
+            d.students = vec![Student { scores: [("BINDO".to_string(), ScoreEntry { ph: Some(88.0), ..Default::default() })].into(), ..Default::default() }];
+            migrate(&mut d);
+            let view = crate::view::student_view(&d.students[0], &d.settings);
+            assert_eq!(view.subjects[1].ph, Some(88.0), "sumber nilai {source:?}");
+        }
     }
 
     #[test]

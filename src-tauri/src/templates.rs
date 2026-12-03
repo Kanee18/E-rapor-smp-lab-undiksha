@@ -2,17 +2,19 @@
 //!
 //! Susunannya SAMA untuk SD, SMP, dan SMA, supaya semua file dari guru seragam:
 //! lima kolom identitas yang sama di setiap template (No, Nama Siswa, NIS, NISN, Kelas),
-//! lalu kolom isian sesuai jenisnya. Nilai mapel memakai satu file per mata pelajaran
-//! (nama mapel ditulis di bagian atas), karena satu guru biasanya memegang satu mapel.
+//! lalu kolom isian sesuai jenisnya. Di template nilai mapel, nama mapel ditulis di kotak kuning
+//! tepat di atas PH dan PTS; kotaknya sudah disediakan untuk beberapa mapel, jadi guru yang memegang
+//! lebih dari satu mapel tidak perlu membuat kolom sendiri.
 //! Semua template langsung terbaca impor aplikasi tanpa "Atur kolom sendiri".
 //!
 //! Dari aplikasi, daftar siswa boleh ikut dicantumkan (`with_students`) supaya guru tidak
 //! perlu mengetik nama; susunan kolomnya tetap sama dengan template kosong.
 
 use crate::model::{AppData, Student};
+use crate::subjects::{same_subject, PLACEHOLDER};
 use rust_xlsxwriter::{
-    Color, DataValidation, DataValidationErrorStyle, DataValidationRule, Format, FormatAlign, FormatBorder, Formula, Workbook,
-    Worksheet, XlsxError,
+    Color, ConditionalFormatCell, ConditionalFormatCellRule, DataValidation, DataValidationErrorStyle, DataValidationRule, Format,
+    FormatAlign, FormatBorder, Formula, Workbook, Worksheet, XlsxError,
 };
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -21,10 +23,23 @@ const BLUE: u32 = 0x3653D3;
 const RULE: u32 = 0xD9D4CA;
 const GREY: u32 = 0xF1F0EC;
 const FIELD_BG: u32 = 0xFFF4CC;
+const DIVIDER: u32 = 0x8C93A3;
 /// Baris judul kolom (0-based): baris 5 di Excel (baris 4 sengaja kosong sebagai pemisah).
+/// Template nilai mapel punya dua baris judul: nama mapel, lalu PH | PTS di bawahnya.
 pub const HEADER_ROW: u32 = 4;
 /// Baris kosong bernomor pada template tanpa daftar siswa.
 const BLANK_ROWS: u32 = 100;
+/// Kotak mapel di template nilai kosong: sebanyak mapel di rekap sekolah.
+const BLANK_BOXES: usize = 12;
+/// Kotak kosong tambahan kalau nama mapelnya sudah ditulis dari aplikasi.
+const SPARE_BOXES: usize = 2;
+/// Pilihan di kotak mapel. Guru tetap boleh menulis nama lain.
+const COMMON_SUBJECTS: [&str; 22] = [
+    "Agama", "Pancasila", "Bahasa Indonesia", "Matematika", "IPAS", "IPA", "IPS", "Bahasa Inggris", "Bahasa Bali", "PJOK", "Seni Budaya",
+    "Informatika", "KKA", "Prakarya", "Fisika", "Kimia", "Biologi", "Ekonomi", "Geografi", "Sejarah", "Sosiologi", "Bahasa Jepang",
+];
+/// Baris pertama isi sheet "Petunjuk" (0-based).
+const GUIDE_ROW: u32 = 3;
 /// Lima kolom identitas yang sama di semua template.
 const ID_COLS: [(&str, f64); 5] = [("No", 6.0), ("Nama Siswa", 36.0), ("NIS", 12.0), ("NISN", 14.0), ("Kelas", 9.0)];
 
@@ -49,6 +64,9 @@ pub struct TemplateRequest {
     /// Template nilai proyek: proyek yang langsung ditulis di bagian atas (boleh kosong).
     #[serde(default)]
     pub project_id: Option<String>,
+    /// Template nilai mapel: nama mapel yang langsung ditulis di kotak kuning (kosong = semua diisi guru).
+    #[serde(default)]
+    pub subjects: Vec<String>,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -67,6 +85,12 @@ struct Styles {
     head: Format,
     label: Format,
     field: Format,
+    /// Kotak nama mapel di atas PH & PTS, dan tampilannya selama belum diisi.
+    mapel: Format,
+    mapel_empty: Format,
+    /// Sel PH: garis kirinya lebih tebal supaya batas antarmapel terlihat.
+    head_first: Format,
+    input_first: Format,
     fixed: Format,
     fixed_c: Format,
     fixed_text: Format,
@@ -80,25 +104,33 @@ struct Styles {
 fn styles() -> Styles {
     let border = |f: Format| f.set_border(FormatBorder::Thin).set_border_color(Color::RGB(RULE));
     let grey = || border(Format::new().set_background_color(Color::RGB(GREY)));
+    let first = |f: Format| f.set_border_left(FormatBorder::Medium).set_border_left_color(Color::RGB(DIVIDER));
+    let head = Format::new()
+        .set_bold()
+        .set_text_wrap()
+        .set_align(FormatAlign::Center)
+        .set_align(FormatAlign::VerticalCenter)
+        .set_font_color(Color::White)
+        .set_background_color(Color::RGB(BLUE))
+        .set_border(FormatBorder::Thin)
+        .set_border_color(Color::RGB(0x2C44B8));
+    let field = border(Format::new().set_bold().set_background_color(Color::RGB(FIELD_BG)).set_align(FormatAlign::VerticalCenter));
+    let input_c = border(Format::new().set_align(FormatAlign::Center));
     Styles {
+        mapel: first(field.clone().set_align(FormatAlign::Center).set_text_wrap()),
+        mapel_empty: Format::new().set_italic().set_font_color(Color::RGB(0x8A8470)),
+        head_first: first(head.clone()),
+        input_first: first(input_c.clone()),
         title: Format::new().set_bold().set_font_size(14).set_font_color(Color::RGB(BLUE)),
         muted: Format::new().set_font_color(Color::RGB(0x5E6672)),
-        head: Format::new()
-            .set_bold()
-            .set_text_wrap()
-            .set_align(FormatAlign::Center)
-            .set_align(FormatAlign::VerticalCenter)
-            .set_font_color(Color::White)
-            .set_background_color(Color::RGB(BLUE))
-            .set_border(FormatBorder::Thin)
-            .set_border_color(Color::RGB(0x2C44B8)),
+        head,
         label: Format::new().set_bold().set_align(FormatAlign::Right).set_align(FormatAlign::VerticalCenter),
-        field: border(Format::new().set_bold().set_background_color(Color::RGB(FIELD_BG)).set_align(FormatAlign::VerticalCenter)),
+        field,
         fixed: grey(),
         fixed_c: grey().set_align(FormatAlign::Center),
         fixed_text: grey().set_num_format("@"),
         input: border(Format::new().set_align(FormatAlign::Top).set_text_wrap()),
-        input_c: border(Format::new().set_align(FormatAlign::Center)),
+        input_c,
         input_text: border(Format::new().set_num_format("@")),
         guide_h: Format::new().set_bold().set_font_size(13).set_font_color(Color::RGB(BLUE)),
         guide: Format::new().set_text_wrap().set_align(FormatAlign::Top),
@@ -165,22 +197,66 @@ pub fn suggested_file_name(data: &AppData, req: &TemplateRequest) -> String {
 struct Layout {
     sheet: &'static str,
     title: &'static str,
-    /// Isian di baris 2 (mis. "Mata pelajaran"): label + nilai awal.
+    /// Isian di baris 2 (mis. "Proyek"): label + nilai awal.
     field: Option<(&'static str, String)>,
-    note: String,
-    /// Kolom isian setelah kolom identitas: (judul, lebar).
+    /// Keterangan singkat tepat di atas baris kosong pemisah.
+    notes: Vec<String>,
+    /// Kolom isian setelah kolom identitas: (judul, lebar). Di template nilai mapel diulang untuk tiap kotak mapel.
     cols: Vec<(String, f64)>,
+    /// Template nilai mapel: isi tiap kotak nama mapel.
+    boxes: Vec<String>,
     guide_title: &'static str,
     guide: Vec<String>,
 }
 
+impl Layout {
+    /// Jumlah kolom isian (tanpa kolom identitas).
+    fn input_cols(&self) -> usize {
+        self.cols.len() * self.boxes.len().max(1)
+    }
+
+    /// Baris data pertama (0-based).
+    fn first_row(&self) -> u32 {
+        HEADER_ROW + 1 + u32::from(!self.boxes.is_empty())
+    }
+}
+
+/// Isi kotak mapel: nama yang dipilih di aplikasi + beberapa kotak kosong, atau semuanya kosong.
+fn subject_boxes(req: &TemplateRequest) -> Vec<String> {
+    let mut v: Vec<String> = req.subjects.iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+    let total = if v.is_empty() { BLANK_BOXES } else { v.len() + SPARE_BOXES };
+    v.resize(total, PLACEHOLDER.into());
+    v
+}
+
+/// Pilihan di daftar kotak mapel: nama dari aplikasi dulu, lalu mapel umum yang belum termasuk.
+fn subject_options(req: &TemplateRequest) -> Vec<String> {
+    let mut v: Vec<String> = req.subjects.iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+    for c in COMMON_SUBJECTS {
+        if !v.iter().any(|x| same_subject(x, c)) {
+            v.push(c.into());
+        }
+    }
+    v
+}
+
+/// Baris pertama daftar pilihan mapel di sheet "Petunjuk" (0-based): di bawah petunjuk, setelah baris kosong dan judulnya.
+fn options_row(lay: &Layout) -> u32 {
+    GUIDE_ROW + lay.guide.len() as u32 + 2
+}
+
 fn layout(data: &AppData, req: &TemplateRequest) -> Layout {
+    let rows = if req.kind == TemplateKind::Scores {
+        "• Isi nilai mulai baris 7. Satu baris = satu siswa. Di baris 1–6 yang diisi hanya kotak kuning; judul lainnya jangan diubah atau dihapus."
+    } else {
+        "• Isi mulai baris 6. Satu baris = satu siswa. Jangan menghapus atau mengubah baris 1–5 (judul)."
+    };
     let common_end = [
         "",
         "ATURAN UNTUK SEMUA TEMPLATE",
         "• Lima kolom pertama selalu sama: No, Nama Siswa, NIS, NISN, Kelas. Isi NISN (10 angka) kalau ada: siswa dicocokkan lewat NISN, lalu lewat nama dan kelas.",
         "• Kelas ditulis dengan pola yang sama, mis. I-A, IV-B, VII-1, IX-2, X-B, XII-IPA-1.",
-        "• Isi mulai baris 6. Satu baris = satu siswa. Jangan menghapus atau mengubah baris 1–5 (judul).",
+        rows,
         "• Jangan menggabungkan sel dan jangan menyisipkan kolom baru di antara kolom yang ada.",
         "• Sel yang dibiarkan kosong tidak menghapus isian yang sudah ada di aplikasi.",
         "• Template ini sama untuk SD, SMP, dan SMA.",
@@ -199,8 +275,9 @@ fn layout(data: &AppData, req: &TemplateRequest) -> Layout {
             sheet: "Data siswa",
             title: "TEMPLATE DATA SISWA · E-RAPORT",
             field: None,
-            note: "Isi satu baris untuk satu siswa. Urutan baris = nomor absen. Petunjuk lengkap ada di sheet \"Petunjuk\".".into(),
+            notes: lines(&["Isi satu baris untuk satu siswa. Urutan baris = nomor absen. Petunjuk lengkap ada di sheet \"Petunjuk\"."]),
             cols: vec![("L/P".into(), 7.0)],
+            boxes: vec![],
             guide_title: "Cara mengisi template data siswa",
             guide: with(lines(&[
                 "1. Nama Siswa: nama lengkap sesuai Dapodik. Wajib diisi.",
@@ -215,23 +292,31 @@ fn layout(data: &AppData, req: &TemplateRequest) -> Layout {
         TemplateKind::Scores => Layout {
             sheet: "Nilai mapel",
             title: "TEMPLATE NILAI MAPEL · E-RAPORT",
-            field: Some(("Mata pelajaran:", String::new())),
-            note: format!("Satu file untuk satu mata pelajaran. Tulis nama mapel di kotak kuning, lalu isi PH dan {second} (angka 0–100)."),
+            field: None,
+            notes: vec![
+                format!("Cara mengisi: tulis nama mapel di kotak kuning, lalu isi nilai PH dan {second} di bawahnya (angka 0–100)."),
+                "Lebih dari satu mapel? Lanjut ke kotak kuning di sebelah kanannya. Kotak yang tidak dipakai dibiarkan saja.".into(),
+            ],
             cols: vec![("PH".into(), 10.0), (second.clone(), 10.0)],
+            boxes: subject_boxes(req),
             guide_title: "Cara mengisi template nilai mapel",
             guide: with(vec![
-                "1. Tulis nama mata pelajaran di kotak kuning (baris 2), mis. IPA, Matematika, Bahasa Indonesia. Satu file = satu mapel; boleh berisi beberapa kelas.".into(),
-                format!("2. PH: rata-rata penilaian harian. {second}: {second_meaning}. Isi angka 0–100; boleh desimal, mis. 87,5."),
-                format!("3. Nilai akhir dan predikat dihitung aplikasi (bobot PH dan {second} di Pengaturan). Tidak perlu rumus di Excel."),
-                "4. Masukkan ke aplikasi: Nilai mapel → Impor nilai dari Excel → pilih file ini → periksa mapel & kelas → Periksa → Terapkan.".into(),
+                format!("1. Klik kotak kuning di atas PH dan {second}, lalu tulis nama mapelnya, mis. IPA. Boleh juga dipilih dari daftar: klik panah kecil di kanan kotak."),
+                format!("2. Isi nilai PH dan {second} tepat di bawah nama mapel itu. PH: rata-rata penilaian harian. {second}: {second_meaning}. Isi angka 0–100; boleh desimal, mis. 87,5."),
+                "3. Memegang lebih dari satu mapel? Tulis mapel berikutnya di kotak kuning di sebelah kanannya. Kotak yang tidak dipakai dibiarkan saja, tidak perlu dihapus.".into(),
+                format!("4. Kotaknya kurang? Blok dua kolom terakhir (PH dan {second}) lewat huruf kolomnya, salin, lalu tempel di kolom kosong di sebelah kanannya."),
+                "5. Penulisan nama mapel tidak harus sama persis: Bahasa Indonesia, Bhs. Indonesia, dan B. Indo dianggap mapel yang sama.".into(),
+                format!("6. Nilai akhir dan predikat dihitung aplikasi (bobot PH dan {second} di Pengaturan). Tidak perlu rumus di Excel."),
+                "7. Masukkan ke aplikasi: Nilai mapel → Impor nilai dari Excel → pilih file ini → periksa mapel & kelas → Periksa → Terapkan.".into(),
             ]),
         },
         TemplateKind::Projects => Layout {
             sheet: "Nilai proyek",
             title: "TEMPLATE NILAI PROYEK · E-RAPORT",
             field: Some(("Proyek:", project_label(data, req.project_id.as_deref()).unwrap_or_default())),
-            note: "Satu file untuk satu proyek. Tulis nama proyek di kotak kuning. Nilai: EE / ME / AE / BE (atau E, M, A, B, atau angka 0–100).".into(),
+            notes: lines(&["Satu file untuk satu proyek. Tulis nama proyek di kotak kuning. Nilai: EE / ME / AE / BE (atau E, M, A, B, atau angka 0–100)."]),
             cols: vec![("Understanding Level".into(), 15.0), ("Inquiry & Research Skills".into(), 15.0), ("Teacher Narrative Feedback (English)".into(), 64.0)],
+            boxes: vec![],
             guide_title: "Cara mengisi template nilai proyek",
             guide: with(lines(&[
                 "1. Tulis nama proyek di kotak kuning (baris 2), sama dengan nama atau tema proyek di aplikasi.",
@@ -245,8 +330,9 @@ fn layout(data: &AppData, req: &TemplateRequest) -> Layout {
             sheet: "Absensi",
             title: "TEMPLATE ABSENSI · E-RAPORT",
             field: None,
-            note: "Isi JUMLAH HARI sakit, izin, dan alpa selama satu semester. Persentase kehadiran dihitung aplikasi.".into(),
+            notes: lines(&["Isi JUMLAH HARI sakit, izin, dan alpa selama satu semester. Persentase kehadiran dihitung aplikasi."]),
             cols: vec![("Sakit".into(), 9.0), ("Izin".into(), 9.0), ("Alpa".into(), 9.0)],
+            boxes: vec![],
             guide_title: "Cara mengisi template absensi",
             guide: with(lines(&[
                 "1. Sakit, Izin, Alpa: jumlah HARI selama semester (angka bulat). Kosong dianggap 0 hari.",
@@ -276,20 +362,43 @@ fn build(wb: &mut Workbook, data: &AppData, req: &TemplateRequest) -> Result<Tem
 
     let ws = wb.add_worksheet();
     ws.set_name(lay.sheet).map_err(xerr)?;
-    let ncols = (ID_COLS.len() + lay.cols.len()) as u16;
+    let c0 = ID_COLS.len() as u16;
+    let ncols = c0 + lay.input_cols() as u16;
     ws.write_with_format(0, 0, lay.title, &st.title).map_err(xerr)?;
     if let Some((label, value)) = &lay.field {
         ws.set_row_height(1, 24).map_err(xerr)?;
         ws.write_with_format(1, 1, *label, &st.label).map_err(xerr)?;
         ws.merge_range(1, 2, 1, 4, value, &st.field).map_err(xerr)?;
     }
-    ws.write_with_format(2, 0, &lay.note, &st.muted).map_err(xerr)?;
-    let cols = ID_COLS.iter().map(|(t, w)| (*t, *w)).chain(lay.cols.iter().map(|(t, w)| (t.as_str(), *w)));
-    for (c, (t, w)) in cols.enumerate() {
-        ws.write_with_format(HEADER_ROW, c as u16, t, &st.head).map_err(xerr)?;
-        ws.set_column_width(c as u16, w).map_err(xerr)?;
+    for (i, note) in lay.notes.iter().rev().enumerate() {
+        ws.write_with_format(HEADER_ROW - 2 - i as u32, 0, note, &st.muted).map_err(xerr)?;
+    }
+    let first = lay.first_row();
+    let head_row = first - 1; // baris judul tepat di atas data
+    for (c, (t, w)) in ID_COLS.iter().enumerate() {
+        if head_row > HEADER_ROW {
+            ws.merge_range(HEADER_ROW, c as u16, head_row, c as u16, t, &st.head).map_err(xerr)?;
+        } else {
+            ws.write_with_format(HEADER_ROW, c as u16, *t, &st.head).map_err(xerr)?;
+        }
+        ws.set_column_width(c as u16, *w).map_err(xerr)?;
+    }
+    // kolom isian: PH | PTS berulang di bawah tiap kotak mapel
+    let starts_box = |k: usize| !lay.boxes.is_empty() && k % lay.cols.len() == 0;
+    for k in 0..lay.input_cols() {
+        let (title, width) = &lay.cols[k % lay.cols.len()];
+        let c = c0 + k as u16;
+        ws.write_with_format(head_row, c, title, if starts_box(k) { &st.head_first } else { &st.head }).map_err(xerr)?;
+        ws.set_column_width(c, *width).map_err(xerr)?;
+    }
+    for (b, name) in lay.boxes.iter().enumerate() {
+        let c = c0 + (b * lay.cols.len()) as u16;
+        ws.merge_range(HEADER_ROW, c, HEADER_ROW, c + lay.cols.len() as u16 - 1, name, &st.mapel).map_err(xerr)?;
     }
     ws.set_row_height(HEADER_ROW, 32).map_err(xerr)?;
+    if head_row > HEADER_ROW {
+        ws.set_row_height(head_row, 20).map_err(xerr)?;
+    }
 
     // baris data
     let tall = req.kind == TemplateKind::Projects;
@@ -297,7 +406,7 @@ fn build(wb: &mut Workbook, data: &AppData, req: &TemplateRequest) -> Result<Tem
     let mut no_in_class = 0u32;
     let mut prev_class = "";
     for i in 0..n {
-        let r = HEADER_ROW + 1 + i as u32;
+        let r = first + i as u32;
         match students.get(i) {
             Some(s) => {
                 if s.class_name != prev_class {
@@ -319,18 +428,22 @@ fn build(wb: &mut Workbook, data: &AppData, req: &TemplateRequest) -> Result<Tem
                 ws.write_blank(r, 4, &st.input_c).map_err(xerr)?;
             }
         }
-        for (k, _) in lay.cols.iter().enumerate() {
-            let c = ID_COLS.len() as u16 + k as u16;
-            let wide = tall && k == 2;
-            ws.write_blank(r, c, if wide { &st.input } else { &st.input_c }).map_err(xerr)?;
+        for k in 0..lay.input_cols() {
+            let fmt = if tall && k == 2 {
+                &st.input
+            } else if starts_box(k) {
+                &st.input_first
+            } else {
+                &st.input_c
+            };
+            ws.write_blank(r, c0 + k as u16, fmt).map_err(xerr)?;
         }
         if tall {
             ws.set_row_height(r, 42).map_err(xerr)?;
         }
     }
-    let first = HEADER_ROW + 1;
-    let last = HEADER_ROW + n as u32;
-    let c0 = ID_COLS.len() as u16;
+    let last = first + n as u32 - 1;
+    let options = subject_options(req);
 
     // pilihan / pemeriksaan isian (peringatan saja, bukan penolakan)
     match req.kind {
@@ -349,14 +462,22 @@ fn build(wb: &mut Workbook, data: &AppData, req: &TemplateRequest) -> Result<Tem
                 .set_error_style(DataValidationErrorStyle::Warning)
                 .set_error_message("Nilai harus angka 0–100.")
                 .map_err(xerr)?;
-            ws.add_data_validation(first, c0, last, c0 + 1, &v).map_err(xerr)?;
-            let hint = DataValidation::new()
-                .allow_any_value()
-                .set_input_title("Mata pelajaran")
+            ws.add_data_validation(first, c0, last, ncols - 1, &v).map_err(xerr)?;
+            // daftar pilihan hanya membantu: nama lain tetap boleh ditulis
+            let top = options_row(&lay);
+            let list = format!("=Petunjuk!$B${}:$B${}", top + 1, top as usize + options.len());
+            let pick = DataValidation::new()
+                .allow_list_formula(Formula::new(list))
+                .show_error_message(false)
+                .set_input_title("Nama mapel")
                 .map_err(xerr)?
-                .set_input_message("Tulis nama mapel, mis. IPA, Matematika, Bahasa Indonesia.")
+                .set_input_message("Tulis nama mapelnya di sini, atau pilih dari daftar (klik panah kecil di kanan).")
                 .map_err(xerr)?;
-            ws.add_data_validation(1, 2, 1, 4, &hint).map_err(xerr)?;
+            ws.add_data_validation(HEADER_ROW, c0, HEADER_ROW, ncols - 1, &pick).map_err(xerr)?;
+            let empty = ConditionalFormatCell::new()
+                .set_rule(ConditionalFormatCellRule::EqualTo(PLACEHOLDER))
+                .set_format(&st.mapel_empty);
+            ws.add_conditional_format(HEADER_ROW, c0, HEADER_ROW, ncols - 1, &empty).map_err(xerr)?;
         }
         TemplateKind::Projects => {
             // Boleh kode predikat (EE/ME/AE/BE atau huruf awalnya) ATAU angka 0–100: tanpa daftar
@@ -394,8 +515,16 @@ fn build(wb: &mut Workbook, data: &AppData, req: &TemplateRequest) -> Result<Tem
             ws.add_data_validation(first, c0, last, c0 + 2, &v).map_err(xerr)?;
         }
     }
-    ws.set_freeze_panes(HEADER_ROW + 1, 2).map_err(xerr)?;
-    ws.autofilter(HEADER_ROW, 0, last, ncols - 1).map_err(xerr)?;
+    ws.set_freeze_panes(first, 2).map_err(xerr)?;
+    if lay.boxes.is_empty() {
+        ws.autofilter(HEADER_ROW, 0, last, ncols - 1).map_err(xerr)?;
+    } else {
+        // lembarnya lebar: kalau dicetak, semua mapel tetap di satu halaman
+        ws.set_landscape();
+        ws.set_paper_size(9); // A4
+        ws.set_print_fit_to_pages(1, 0);
+        ws.set_repeat_rows(HEADER_ROW, head_row).map_err(xerr)?;
+    }
 
     // petunjuk
     let mut g = Worksheet::new();
@@ -404,7 +533,14 @@ fn build(wb: &mut Workbook, data: &AppData, req: &TemplateRequest) -> Result<Tem
     g.set_column_width(1, 110).map_err(xerr)?;
     g.write_with_format(1, 1, lay.guide_title, &st.guide_h).map_err(xerr)?;
     for (i, l) in lay.guide.iter().enumerate() {
-        g.write_with_format(3 + i as u32, 1, l, &st.guide).map_err(xerr)?;
+        g.write_with_format(GUIDE_ROW + i as u32, 1, l, &st.guide).map_err(xerr)?;
+    }
+    if !lay.boxes.is_empty() {
+        let top = options_row(&lay);
+        g.write_with_format(top - 1, 1, "DAFTAR PILIHAN DI KOTAK KUNING (nama lain tetap boleh ditulis)", &st.guide).map_err(xerr)?;
+        for (i, o) in options.iter().enumerate() {
+            g.write_with_format(top + i as u32, 1, o, &st.guide).map_err(xerr)?;
+        }
     }
     wb.push_worksheet(g);
     Ok(TemplateInfo { students: students.len() })
@@ -441,7 +577,7 @@ mod tests {
     }
 
     fn req(kind: TemplateKind, with_students: bool) -> TemplateRequest {
-        TemplateRequest { kind, with_students, classes: vec![], project_id: None }
+        TemplateRequest { kind, with_students, classes: vec![], project_id: None, subjects: vec![] }
     }
 
     fn tmp(name: &str) -> std::path::PathBuf {
@@ -517,35 +653,154 @@ mod tests {
         let _ = std::fs::remove_file(&p);
     }
 
+    /// Isi satu baris siswa di template nilai: nama, NISN, kelas, lalu nilai mulai kolom F (`NONE` = tidak diisi).
+    fn fill(g: &mut Grid, r: usize, name: &str, nisn: &str, class: &str, vals: &[f64]) {
+        set(g, r, 1, s(name));
+        set(g, r, 3, s(nisn));
+        set(g, r, 4, s(class));
+        for (i, v) in vals.iter().enumerate().filter(|(_, v)| !v.is_nan()) {
+            set(g, r, 5 + i, Data::Float(*v));
+        }
+    }
+    const NONE: f64 = f64::NAN;
+
+    fn mapped(m: &crate::score_import::ScoreMapping) -> Vec<(usize, &str, &str)> {
+        m.scores.iter().map(|c| (c.col, c.subject.as_str(), c.part.as_str())).collect()
+    }
+
     #[test]
-    fn blank_score_template_one_subject_per_file_imports() {
+    fn score_template_has_a_box_above_ph_and_pts_for_every_subject() {
+        let d = sample();
+        let p = tmp("nilai-susunan");
+        write_template(&d, &req(TemplateKind::Scores, false), &p).unwrap();
+        let g = read_grid(&p, "Nilai mapel").unwrap();
+        let text = |r: usize, c: usize| crate::importer::cell_text(crate::importer::cell(&g, r, c));
+        let head = HEADER_ROW as usize;
+        for b in 0..BLANK_BOXES {
+            assert_eq!(text(head, 5 + b * 2), PLACEHOLDER);
+            assert_eq!((text(head + 1, 5 + b * 2), text(head + 1, 6 + b * 2)), ("PH".into(), "PTS".into()));
+        }
+        assert_eq!(text(head, 5 + BLANK_BOXES * 2), "");
+        assert_eq!((text(head + 2, 0), text(head + 2, 5)), ("1".into(), String::new()), "data mulai baris 7");
+        // template yang belum diisi: tidak ada kolom nilai, dan tidak ada yang ditanyakan
+        let pv = crate::score_import::inspect(&d, &p, "Nilai mapel", None, None).unwrap();
+        assert!(pv.mapping.scores.is_empty() && pv.unnamed.is_empty(), "{:?}", pv.mapping);
+        let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn teacher_fills_several_subjects_in_one_template() {
         let mut d = sample();
         let p = tmp("nilai");
         write_template(&d, &req(TemplateKind::Scores, false), &p).unwrap();
-        // guru menulis mapel, nama (beda kapital), NISN, kelas, dan nilai
+        // guru menulis tiga mapel (satu kotak terlewati), nama siswa (beda kapital), NISN, kelas, dan nilai
         let mut g = read_grid(&p, "Nilai mapel").unwrap();
-        set(&mut g, 1, 2, s("Science (IPA)"));
-        let r = HEADER_ROW as usize + 1;
-        set(&mut g, r, 1, s("AYU LESTARI"));
-        set(&mut g, r, 3, s("0011111111"));
-        set(&mut g, r, 4, s("IX-1"));
-        set(&mut g, r, 5, Data::Float(88.0));
-        set(&mut g, r, 6, Data::Float(91.5));
-        set(&mut g, r + 1, 1, s("Citra Dewi"));
-        set(&mut g, r + 1, 4, s("IX-2"));
-        set(&mut g, r + 1, 5, Data::Float(95.0));
+        let head = HEADER_ROW as usize;
+        set(&mut g, head, 5, s("ipa"));
+        set(&mut g, head, 7, s("Bahasa Indo"));
+        set(&mut g, head, 11, s("Seni Tari"));
+        set(&mut g, head, 13, s("Matematika")); // namanya ditulis, nilainya belum ada
+        fill(&mut g, head + 2, "AYU LESTARI", "0011111111", "IX-1", &[88.0, 91.5, 80.0, 81.0, NONE, NONE, 95.0, NONE]);
+        fill(&mut g, head + 3, "Citra Dewi", "", "IX-2", &[95.0, NONE, NONE, 77.0]);
+        save_grid(&g, "Nilai mapel", &p);
+        let pv = crate::score_import::inspect(&d, &p, "Nilai mapel", None, None).unwrap();
+        let m = &pv.mapping;
+        assert_eq!((m.name, m.nis, m.nisn, m.class, m.header_row), (Some(1), Some(2), Some(3), Some(4), head + 1));
+        assert_eq!(
+            mapped(m),
+            [(5, "IPA", "ph"), (6, "IPA", "PTS"), (7, "B. INDO", "ph"), (8, "B. INDO", "PTS"), (11, "Seni Tari", "ph"), (12, "Seni Tari", "PTS")]
+        );
+        assert_eq!(pv.columns[8].header, "Bahasa Indo / PTS");
+        assert!(pv.unnamed.is_empty());
+        assert!(pv.warnings.iter().any(|w| w.contains("Seni Tari")), "{:?}", pv.warnings);
+        let rep = crate::score_import::import(&mut d, &p, "Nilai mapel", m, &["IX-1".into(), "IX-2".into()], None).unwrap();
+        assert_eq!((rep.matched, rep.values_set), (2, 7));
+        let a = &d.students.iter().find(|s| s.id == "a").unwrap().scores;
+        assert_eq!((a["IPA"].ph, a["IPA"].pts, a["BINDO"].ph, a["SENITARI"].ph), (Some(88.0), Some(91.5), Some(80.0), Some(95.0)));
+        let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn scores_under_a_box_without_a_name_are_asked() {
+        let mut d = sample();
+        let p = tmp("nilai-tanpa-nama");
+        write_template(&d, &req(TemplateKind::Scores, false), &p).unwrap();
+        let mut g = read_grid(&p, "Nilai mapel").unwrap();
+        let head = HEADER_ROW as usize;
+        set(&mut g, head, 5, s("IPA"));
+        fill(&mut g, head + 2, "Ayu Lestari", "", "IX-1", &[88.0, 90.0, 70.0, 71.0]);
+        save_grid(&g, "Nilai mapel", &p);
+        let pv = crate::score_import::inspect(&d, &p, "Nilai mapel", None, None).unwrap();
+        assert_eq!(pv.unnamed.iter().map(|u| (u.cols.clone(), u.letters.as_str())).collect::<Vec<_>>(), [(vec![7, 8], "H dan I")]);
+        assert_eq!(pv.parts, ["Science (IPA) · PH", "Science (IPA) · PTS"], "pratinjau tetap tampil untuk mapel yang sudah jelas");
+        let all = ["IX-1".to_string()];
+        let err = crate::score_import::import(&mut d, &p, "Nilai mapel", &pv.mapping, &all, None).err().unwrap();
+        assert!(err.contains("H dan I"), "{err}");
+        // guru memilih mapelnya di layar
+        let mut m = pv.mapping.clone();
+        m.scores.iter_mut().filter(|c| c.subject.is_empty()).for_each(|c| c.subject = "B. ING".into());
+        let pv = crate::score_import::inspect(&d, &p, "Nilai mapel", Some(m), None).unwrap();
+        assert!(pv.unnamed.is_empty());
+        crate::score_import::import(&mut d, &p, "Nilai mapel", &pv.mapping, &all, None).unwrap();
+        let a = &d.students.iter().find(|s| s.id == "a").unwrap().scores;
+        assert_eq!((a["IPA"].ph, a["BING"].ph, a["BING"].pts), (Some(88.0), Some(70.0), Some(71.0)));
+        let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn suggested_subject_names_are_all_recognised_and_different() {
+        for (i, a) in COMMON_SUBJECTS.iter().enumerate() {
+            assert!(crate::subjects::is_subject(a), "{a}");
+            assert!(COMMON_SUBJECTS[..i].iter().all(|b| !same_subject(a, b)), "{a}");
+        }
+        let mut r = req(TemplateKind::Scores, false);
+        r.subjects = vec!["B. INDO".into(), "Tata Boga".into()];
+        let o = subject_options(&r);
+        assert_eq!(&o[..3], ["B. INDO", "Tata Boga", "Agama"]);
+        assert!(!o.contains(&"Bahasa Indonesia".to_string()), "sudah ada sebagai B. INDO");
+    }
+
+    /// Template nilai mapel versi lama (sampai v0.2.2), yang mungkin sudah diisi guru: satu file satu mapel,
+    /// nama mapel di kotak kuning C2, judul kolom di baris 5, data mulai baris 6.
+    fn old_score_template(subject: &str) -> Grid {
+        let mut g: Grid = vec![
+            vec![s("TEMPLATE NILAI MAPEL · E-RAPORT")],
+            vec![Data::Empty, s("Mata pelajaran:"), s(subject)],
+            vec![s("Satu file untuk satu mata pelajaran. Tulis nama mapel di kotak kuning, lalu isi PH dan PTS / SAS (angka 0–100).")],
+            vec![],
+            ["No", "Nama Siswa", "NIS", "NISN", "Kelas", "PH", "PTS / SAS"].map(s).to_vec(),
+        ];
+        for i in 1..=100 {
+            g.push(vec![Data::Float(i as f64)]);
+        }
+        g
+    }
+
+    #[test]
+    fn score_templates_already_given_to_teachers_still_import() {
+        let mut d = sample();
+        let p = tmp("nilai-lama");
+        let mut g = old_score_template("Science (IPA)");
+        fill(&mut g, 5, "AYU LESTARI", "0011111111", "IX-1", &[88.0, 91.5]);
+        fill(&mut g, 6, "Citra Dewi", "", "IX-2", &[95.0]);
         save_grid(&g, "Nilai mapel", &p);
         let pv = crate::score_import::inspect(&d, &p, "Nilai mapel", None, None).unwrap();
         let m = &pv.mapping;
         assert_eq!((m.name, m.nis, m.nisn, m.class), (Some(1), Some(2), Some(3), Some(4)));
-        let ipa = d.settings.subjects.iter().find(|x| x.name.contains("IPA")).unwrap().source_key.clone();
-        let parts: Vec<_> = m.scores.iter().map(|c| (c.col, c.subject.as_str(), c.part.as_str())).collect();
-        assert_eq!(parts, [(5, ipa.as_str(), "ph"), (6, ipa.as_str(), "PTS")]);
+        assert_eq!(mapped(m), [(5, "IPA", "ph"), (6, "IPA", "PTS")]);
         let rep = crate::score_import::import(&mut d, &p, "Nilai mapel", m, &["IX-1".into(), "IX-2".into()], None).unwrap();
         assert_eq!((rep.matched, rep.values_set), (2, 3));
-        let a = d.students.iter().find(|s| s.id == "a").unwrap();
-        let sc = a.scores.values().next().unwrap();
+        let sc = &d.students.iter().find(|s| s.id == "a").unwrap().scores["IPA"];
         assert_eq!((sc.ph, sc.pts), (Some(88.0), Some(91.5)));
+
+        // nama mapel dicocokkan ke Pengaturan; yang tidak ada di sana dipakai apa adanya
+        for (written, stored) in [("Bahasa Inggris", "B. ING"), ("Indo", "B. INDO"), ("Seni Tari", "Seni Tari")] {
+            let mut g = old_score_template(written);
+            fill(&mut g, 5, "Ayu Lestari", "", "IX-1", &[90.0]);
+            save_grid(&g, "Nilai mapel", &p);
+            let pv = crate::score_import::inspect(&d, &p, "Nilai mapel", None, None).unwrap();
+            assert_eq!(mapped(&pv.mapping), [(5, stored, "ph"), (6, stored, "PTS")], "{written}");
+        }
         let _ = std::fs::remove_file(&p);
     }
 
@@ -604,53 +859,31 @@ mod tests {
     }
 
     #[test]
-    fn unknown_subject_name_is_kept_as_written() {
-        let d = sample();
-        let p = tmp("nilai-baru");
-        write_template(&d, &req(TemplateKind::Scores, false), &p).unwrap();
-        let mut g = read_grid(&p, "Nilai mapel").unwrap();
-        set(&mut g, 1, 2, s("Seni Tari"));
-        let r = HEADER_ROW as usize + 1;
-        set(&mut g, r, 1, s("Ayu Lestari"));
-        set(&mut g, r, 4, s("IX-1"));
-        set(&mut g, r, 5, Data::Float(90.0));
-        save_grid(&g, "Nilai mapel", &p);
-        let pv = crate::score_import::inspect(&d, &p, "Nilai mapel", None, None).unwrap();
-        assert!(pv.mapping.scores.iter().all(|c| c.subject == "Seni Tari"), "{:?}", pv.mapping.scores);
-        let _ = std::fs::remove_file(&p);
-    }
-
-    #[test]
-    fn indonesian_subject_names_match_the_settings() {
-        let d = sample();
-        let p = tmp("nilai-alias");
-        write_template(&d, &req(TemplateKind::Scores, false), &p).unwrap();
-        let mut g = read_grid(&p, "Nilai mapel").unwrap();
-        set(&mut g, 1, 2, s("Bahasa Inggris"));
-        let r = HEADER_ROW as usize + 1;
-        set(&mut g, r, 1, s("Ayu Lestari"));
-        set(&mut g, r, 4, s("IX-1"));
-        set(&mut g, r, 5, Data::Float(90.0));
-        save_grid(&g, "Nilai mapel", &p);
-        let pv = crate::score_import::inspect(&d, &p, "Nilai mapel", None, None).unwrap();
-        let english = d.settings.subjects.iter().find(|x| x.name.contains("English")).unwrap().source_key.clone();
-        assert!(pv.mapping.scores.iter().all(|c| c.subject == english), "{:?}", pv.mapping.scores);
-        let _ = std::fs::remove_file(&p);
-    }
-
-    #[test]
-    fn score_template_from_the_app_lists_students_with_nisn() {
-        let d = sample();
+    fn score_template_from_the_app_lists_students_and_subjects() {
+        let mut d = sample();
         let p = tmp("nilai-isi");
-        let info = write_template(&d, &req(TemplateKind::Scores, true), &p).unwrap();
+        let mut r = req(TemplateKind::Scores, true);
+        r.subjects = vec!["IPA".into(), "B. ING".into()];
+        let info = write_template(&d, &r, &p).unwrap();
         assert_eq!(info.students, 3);
-        let g = read_grid(&p, "Nilai mapel").unwrap();
+        let mut g = read_grid(&p, "Nilai mapel").unwrap();
+        let head = HEADER_ROW as usize;
+        let boxes: Vec<String> = g[head][5..].iter().map(crate::importer::cell_text).filter(|t| !t.is_empty()).collect();
+        assert_eq!(boxes, ["IPA", "B. ING", PLACEHOLDER, PLACEHOLDER]);
         let row = |r: usize| (1..5).map(|c| crate::importer::cell_text(&g[r][c])).collect::<Vec<_>>();
-        let r = HEADER_ROW as usize + 1;
-        assert_eq!(row(r), ["Ayu Lestari", "", "0011111111", "IX-1"]);
-        assert_eq!(row(r + 2), ["Citra Dewi", "", "", "IX-2"]);
-        assert_eq!(crate::importer::cell_text(&g[r + 2][0]), "1", "nomor mulai lagi di kelas berikutnya");
-        assert!(suggested_file_name(&d, &req(TemplateKind::Scores, true)).contains("IX-1, IX-2"));
+        assert_eq!(row(head + 2), ["Ayu Lestari", "", "0011111111", "IX-1"]);
+        assert_eq!(row(head + 4), ["Citra Dewi", "", "", "IX-2"]);
+        assert_eq!(crate::importer::cell_text(&g[head + 4][0]), "1", "nomor mulai lagi di kelas berikutnya");
+        assert!(suggested_file_name(&d, &r).contains("IX-1, IX-2"));
+        // guru tinggal mengisi nilainya
+        set(&mut g, head + 2, 5, Data::Float(80.0));
+        set(&mut g, head + 2, 8, Data::Float(90.0));
+        save_grid(&g, "Nilai mapel", &p);
+        let pv = crate::score_import::inspect(&d, &p, "Nilai mapel", None, None).unwrap();
+        assert_eq!(mapped(&pv.mapping), [(5, "IPA", "ph"), (6, "IPA", "PTS"), (7, "B. ING", "ph"), (8, "B. ING", "PTS")]);
+        crate::score_import::import(&mut d, &p, "Nilai mapel", &pv.mapping, &["IX-1".into()], None).unwrap();
+        let a = &d.students.iter().find(|s| s.id == "a").unwrap().scores;
+        assert_eq!((a["IPA"].ph, a["IPA"].pts, a["BING"].pts), (Some(80.0), None, Some(90.0)));
         let _ = std::fs::remove_file(&p);
     }
 

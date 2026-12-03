@@ -126,6 +126,10 @@ pub struct SheetScan {
     pub subjects: Vec<String>,
     /// Untuk sheet nilai: nama nilai kedua di file (PTS/STS/SAS/PAS; "" = ikut Pengaturan).
     pub second_kinds: Vec<String>,
+    /// Untuk sheet nilai: judul kolom → mapel di rapor, dan mapel di rapor yang kolomnya tidak ada.
+    /// Diisi pemanggil yang punya Pengaturan (`subjects::links`).
+    pub links: Vec<crate::subjects::SubjectLink>,
+    pub missing: Vec<String>,
 }
 
 pub(crate) fn count_classes(classes: impl Iterator<Item = String>) -> Vec<ClassCount> {
@@ -151,6 +155,8 @@ pub fn scan_workbook(path: &Path) -> Result<Vec<SheetScan>, String> {
                 classes: count_classes(sheet.rows.into_iter().map(|r| r.class_name)),
                 subjects: sheet.subjects,
                 second_kinds: sheet.second_kinds,
+                links: vec![],
+                missing: vec![],
             });
         } else if let Ok(sheet) = parse_attendance(&grid, &name) {
             out.push(SheetScan {
@@ -159,6 +165,8 @@ pub fn scan_workbook(path: &Path) -> Result<Vec<SheetScan>, String> {
                 classes: count_classes(sheet.rows.into_iter().map(|r| r.class_name)),
                 subjects: sheet.columns,
                 second_kinds: vec![],
+                links: vec![],
+                missing: vec![],
             });
         } else if let Ok(rows) = parse_students(&grid) {
             out.push(SheetScan {
@@ -167,6 +175,8 @@ pub fn scan_workbook(path: &Path) -> Result<Vec<SheetScan>, String> {
                 classes: count_classes(rows.into_iter().map(|r| r.class_name)),
                 subjects: vec![],
                 second_kinds: vec![],
+                links: vec![],
+                missing: vec![],
             });
         } else {
             out.push(SheetScan {
@@ -175,6 +185,8 @@ pub fn scan_workbook(path: &Path) -> Result<Vec<SheetScan>, String> {
                 classes: vec![],
                 subjects: vec![],
                 second_kinds: vec![],
+                links: vec![],
+                missing: vec![],
             });
         }
     }
@@ -378,17 +390,26 @@ fn find_score_header(grid: &Grid) -> Option<(usize, usize, Vec<ScoreCol>)> {
         };
         let width = row.len().max(grid[r + 1].len());
         let mut current: Option<String> = None;
+        let mut seen: Vec<String> = Vec::new(); // judul bawah di bawah judul mapel yang sekarang
         let mut cols = Vec::new();
         for c in name_col + 1..width {
             let h = cell_text(cell(grid, r, c));
             if !h.is_empty() {
-                current = Some(h.to_uppercase());
+                current = crate::subjects::names_something(&h).then(|| h.to_uppercase());
+                seen.clear();
             }
             let sub = header(cell(grid, r + 1, c));
             let comp = match sub.as_str() {
                 "PH" | "NH" | "HARIAN" | "NILAI HARIAN" => Some(Component::Ph),
                 other => second_kind(other).map(Component::Second),
             };
+            if comp.is_some() {
+                if crate::subjects::starts_over(&seen, &sub) {
+                    current = None;
+                    seen.clear();
+                }
+                seen.push(sub);
+            }
             if let (Some(subject), Some(comp)) = (&current, comp) {
                 if !is_summary_column(subject) {
                     cols.push(ScoreCol {
@@ -447,7 +468,7 @@ pub fn parse_scores(grid: &Grid) -> Result<ScoreSheet, String> {
             let v = cell_number(cell(grid, r, sc.col));
             let slot = scores.iter_mut().find(|s| s.label == sc.subject).expect("subject ada");
             match sc.comp {
-                Component::Ph => slot.ph = v,
+                Component::Ph => slot.ph = v.or(slot.ph),
                 Component::Second(k) => slot.second.push((k, v)),
             }
         }
@@ -632,6 +653,9 @@ pub fn apply_scores(data: &mut AppData, sheet: ScoreSheet, classes: &[String], s
     // Baris tanpa nama kelas di file ("") dicocokkan ke gabungan kelas yang dipilih.
     let known = crate::student_flex::known_classes(data);
     let chosen: HashSet<String> = classes.iter().map(|c| crate::student_flex::resolve_class(&known, c)).collect();
+    // judul di file → tempat menyimpannya ("B. INDO" → sumber nilai "Indo" di Pengaturan)
+    let stored = crate::subjects::storage_labels(data, &sheet.subjects);
+    let keys: BTreeMap<&str, String> = sheet.subjects.iter().map(String::as_str).zip(stored.iter().map(|l| canonical_key(l))).collect();
     let mut by_class: BTreeMap<String, Vec<ScoreRow>> = BTreeMap::new();
     for row in sheet.rows.into_iter().filter(|r| r.class_name.is_empty() || wanted.contains(&r.class_name)) {
         by_class.entry(row.class_name.clone()).or_default().push(row);
@@ -671,7 +695,8 @@ pub fn apply_scores(data: &mut AppData, sheet: ScoreSheet, classes: &[String], s
                 });
             }
             for s in row.scores {
-                let entry = student.scores.entry(canonical_key(&s.label)).or_default();
+                let Some(key) = keys.get(s.label.as_str()) else { continue };
+                let entry = student.scores.entry(key.clone()).or_default();
                 // nilai kedua: hanya kolom dengan nama yang dipakai ("" = kolom "PTS / SAS" ikut Pengaturan)
                 let second_val = used.as_deref().and_then(|k| {
                     s.second
@@ -694,11 +719,12 @@ pub fn apply_scores(data: &mut AppData, sheet: ScoreSheet, classes: &[String], s
             }
         }
     }
-    for s in &report.subjects {
+    for s in &stored {
         if !data.score_columns.iter().any(|c| canonical_key(c) == canonical_key(s)) {
             data.score_columns.push(s.clone());
         }
     }
+    crate::subjects::relink(data);
     if let Some(k) = &used {
         if *k != current {
             data.settings.grading.second_label = k.clone();
@@ -1271,6 +1297,44 @@ mod tests {
         apply_scores(&mut d, sheet, &["IV-A".into()], Some("PAS"));
         let e = &d.students[0].scores["IPA"];
         assert_eq!((e.pts, e.sas, d.settings.grading.second()), (None, Some(90.0), "PAS"));
+    }
+
+    #[test]
+    fn recap_scores_are_stored_under_the_source_in_the_settings() {
+        let s = |v: &str| Data::String(v.into());
+        let e = Data::Empty;
+        let recap: Grid = vec![
+            vec![s("NO."), s("NAMA SISWA"), s("B. INDO"), e.clone(), s("MAT"), e.clone()],
+            vec![e.clone(), e.clone(), s("PH"), s("PTS"), s("PH"), s("PTS")],
+            vec![s("IV-A"), e.clone()],
+            vec![Data::Float(1.0), s("MADE DEWI"), Data::Float(88.0), Data::Float(90.0), Data::Float(70.0), Data::Float(75.0)],
+        ];
+        for source in ["bahasa Indo", "Indo", "Indonesia", "B. INDO"] {
+            let mut d = one_student("PTS");
+            d.settings.subjects.iter_mut().find(|x| x.name.contains("Indonesia")).unwrap().source_key = source.into();
+            let rep = apply_scores(&mut d, parse_scores(&recap).unwrap(), &["IV-A".into()], None);
+            assert_eq!(rep.subjects, ["B. INDO", "MAT"], "laporan memakai judul di file");
+            assert_eq!(d.score_columns, [source, "MAT"]);
+            let view = crate::view::student_view(&d.students[0], &d.settings);
+            let indo = view.subjects.iter().find(|x| x.name.contains("Indonesia")).unwrap();
+            assert_eq!((indo.ph, indo.second), (Some(88.0), Some(90.0)), "sumber nilai {source:?}");
+        }
+    }
+
+    #[test]
+    fn recap_columns_without_a_subject_do_not_join_the_subject_on_their_left() {
+        let s = |v: &str| Data::String(v.into());
+        let e = || Data::Empty;
+        let g: Grid = vec![
+            vec![s("NO."), s("NAMA SISWA"), s("IPA"), e(), e(), e(), s("MAT"), e(), s("Tulis nama mapel"), e()],
+            vec![e(), e(), s("PH"), s("PTS"), s("PH"), s("PTS"), s("PH"), s("PTS"), s("PH"), s("PTS")],
+            vec![s("IV-A"), e()],
+            [vec![Data::Float(1.0), s("MADE DEWI")], (0..8).map(|i| Data::Float(80.0 + i as f64)).collect()].concat(),
+        ];
+        let sheet = parse_scores(&g).unwrap();
+        assert_eq!(sheet.subjects, ["IPA", "MAT"]);
+        let got: Vec<(Option<f64>, Option<f64>)> = sheet.rows[0].scores.iter().map(|x| (x.ph, x.second[0].1)).collect();
+        assert_eq!(got, [(Some(80.0), Some(81.0)), (Some(84.0), Some(85.0))]);
     }
 
     #[test]

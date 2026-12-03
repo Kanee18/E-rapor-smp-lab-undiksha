@@ -404,6 +404,42 @@ pub fn import(
     apply_rows(data, rows, invalid, project_id, classes)
 }
 
+// ---------------------------------------------------------------- menghapus
+
+#[derive(Debug, Clone, Serialize, Default, PartialEq)]
+pub struct ClearProjectReport {
+    /// Nilai Understanding dan Inquiry yang dihapus.
+    pub values: usize,
+    pub narratives: usize,
+    /// Siswa yang isian proyeknya berubah.
+    pub students: usize,
+}
+
+/// Hapus nilai proyek di `classes` supaya tabelnya kosong lagi, mis. setelah salah impor. `project_id` kosong =
+/// semua proyek. Dengan `narratives = false`, narasi yang sudah ditulis tetap ada. Siswa yang isian proyeknya
+/// habis tidak lagi tercatat ikut proyek itu, jadi rapornya tidak memuat proyek kosong.
+pub fn clear_scores(data: &mut AppData, project_id: Option<&str>, classes: &[String], narratives: bool) -> ClearProjectReport {
+    let mut report = ClearProjectReport::default();
+    for s in data.students.iter_mut().filter(|s| classes.contains(&s.class_name)) {
+        let mut touched = false;
+        s.projects.retain_mut(|e| {
+            if project_id.is_some_and(|id| id != e.project_id) {
+                return true;
+            }
+            let values = [&e.understanding, &e.inquiry].iter().filter(|t| !t.trim().is_empty()).count();
+            let keep = !narratives && !e.narrative.trim().is_empty();
+            report.values += values;
+            report.narratives += usize::from(narratives && !e.narrative.trim().is_empty());
+            touched |= values > 0 || !keep;
+            e.understanding.clear();
+            e.inquiry.clear();
+            keep
+        });
+        report.students += usize::from(touched);
+    }
+    report
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -421,6 +457,35 @@ mod tests {
         d.students[1].projects.push(ProjectEntry { project_id: "p1".into(), understanding: "ME".into(), ..Default::default() });
         d.students[2].projects.push(ProjectEntry { project_id: "p2".into(), ..Default::default() });
         d
+    }
+
+    #[test]
+    fn clearing_project_scores_empties_the_table() {
+        let entry = |p: &str, u: &str, i: &str, n: &str| ProjectEntry { project_id: p.into(), understanding: u.into(), inquiry: i.into(), narrative: n.into() };
+        let mut d = data();
+        d.students[0].projects = vec![entry("p1", "EE", "92", "Ayu did well."), entry("p2", "ME", "", "")];
+        d.students[1].projects = vec![entry("p1", "AE", " ", "")];
+        d.students[2].projects = vec![entry("p1", "ME", "ME", "Citra …")];
+        let one = ["IX-1".to_string()];
+
+        // satu proyek di satu kelas: proyek lain dan kelas lain tidak berubah
+        let mut x = d.clone();
+        assert_eq!(clear_scores(&mut x, Some("p1"), &one, true), ClearProjectReport { values: 3, narratives: 1, students: 2 });
+        assert_eq!(x.students[0].projects, [entry("p2", "ME", "", "")]);
+        assert!(x.students[1].projects.is_empty(), "tidak lagi tercatat ikut proyek");
+        assert_eq!(x.students[2].projects, d.students[2].projects);
+        assert_eq!(clear_scores(&mut x, Some("p1"), &one, true), ClearProjectReport::default(), "sudah kosong");
+
+        // narasi boleh disimpan
+        let mut x = d.clone();
+        assert_eq!(clear_scores(&mut x, Some("p1"), &one, false), ClearProjectReport { values: 3, narratives: 0, students: 2 });
+        assert_eq!(x.students[0].projects[0], entry("p1", "", "", "Ayu did well."));
+        assert!(x.students[1].projects.is_empty());
+
+        // semua proyek di semua kelas
+        let all = ["IX-1".to_string(), "IX-2".to_string()];
+        assert_eq!(clear_scores(&mut d, None, &all, true), ClearProjectReport { values: 6, narratives: 2, students: 3 });
+        assert!(d.students.iter().all(|s| s.projects.is_empty()));
     }
 
     #[test]

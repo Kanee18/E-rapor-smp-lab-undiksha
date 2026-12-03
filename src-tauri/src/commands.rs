@@ -7,8 +7,8 @@
 use crate::grading::{validate_grading, validate_score};
 use crate::importer::{
     apply_attendance, apply_scores, apply_students, ensure_class_configs, new_student_id, normalize_class,
-    read_attendance, read_scores, read_students, scan_workbook, AttendanceImportReport, ScoreImportReport, SheetScan,
-    StudentImportReport,
+    read_attendance, read_scores, read_students, scan_workbook, AttendanceImportReport, ScoreImportReport, SheetKind,
+    SheetScan, StudentImportReport,
 };
 use crate::model::{
     canonical_key, class_sort_key, format_attendance_sia, AppData, ProjectEntry, RatingEntry, Settings,
@@ -163,6 +163,7 @@ pub fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<S
     fix_ids(&mut s.subjects, |x| (&mut x.id, x.name.clone()));
     fix_ids(&mut s.atl, |x| (&mut x.id, x.name.clone()));
     fix_ids(&mut s.projects, |x| (&mut x.id, x.name.clone()));
+    crate::subjects::fill_sources(&mut s.subjects);
     s.narrative_bank.retain(|x| !x.text.trim().is_empty());
     for x in &mut s.narrative_bank {
         x.text = x.text.trim().to_string();
@@ -182,7 +183,9 @@ pub fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<S
     }
 
     let mut store = lock(&state)?;
+    crate::subjects::remember_sources(&mut store.data);
     store.data.settings = s;
+    crate::subjects::relink(&mut store.data);
     ensure_class_configs(&mut store.data);
     store.save()?;
     Ok(store.data.settings.clone())
@@ -537,8 +540,12 @@ pub async fn pick_excel_file(app: AppHandle, state: State<'_, AppState>) -> Resu
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn scan_excel(state: State<'_, AppState>, path: String) -> Result<Vec<SheetScan>, String> {
-    ensure_unlocked(&state)?;
-    scan_workbook(&PathBuf::from(path))
+    let settings = lock(&state)?.data.settings.clone();
+    let mut scans = scan_workbook(&PathBuf::from(path))?;
+    for s in scans.iter_mut().filter(|s| s.kind == SheetKind::Scores) {
+        (s.links, s.missing) = crate::subjects::links(&settings, &s.subjects);
+    }
+    Ok(scans)
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -686,6 +693,26 @@ pub async fn import_project_scores(
     let mut data = store.data.clone();
     let report = crate::project_import::import(&mut data, &PathBuf::from(path), &sheet, &mapping, &project_id, &classes)?;
     if apply && report.changed_cells + report.new_entries > 0 {
+        store.data = data;
+        store.save()?;
+    }
+    Ok(report)
+}
+
+/// Hapus nilai proyek di kelas yang dipilih (`project_id` kosong = semua proyek), mis. setelah salah impor.
+/// Data dibackup dulu (`backup\sebelum-hapus-nilai-proyek-*.json`).
+#[tauri::command(rename_all = "snake_case")]
+pub fn clear_project_scores(
+    state: State<'_, AppState>,
+    project_id: Option<String>,
+    classes: Vec<String>,
+    narratives: bool,
+) -> Result<crate::project_import::ClearProjectReport, String> {
+    let mut store = lock(&state)?;
+    let mut data = store.data.clone();
+    let report = crate::project_import::clear_scores(&mut data, project_id.as_deref(), &classes, narratives);
+    if report.students > 0 {
+        store.copy_to_backup("sebelum-hapus-nilai-proyek")?;
         store.data = data;
         store.save()?;
     }

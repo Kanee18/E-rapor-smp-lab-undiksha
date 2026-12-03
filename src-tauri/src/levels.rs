@@ -84,6 +84,7 @@ pub struct MoveReport {
 /// dari `src` ke `dst`. ID yang bentrok diganti; siswa yang sudah ada di tujuan tidak digandakan.
 pub fn move_classes(src: &mut AppData, dst: &mut AppData, classes: &[String]) -> MoveReport {
     let targets: HashSet<&str> = classes.iter().map(|c| c.as_str()).collect();
+    let score_columns = crate::subjects::labels_with_scores(src);
     let mut report = MoveReport::default();
     let (mut moving, staying): (Vec<_>, Vec<_>) =
         std::mem::take(&mut src.students).into_iter().partition(|s| targets.contains(s.class_name.as_str()));
@@ -119,11 +120,13 @@ pub fn move_classes(src: &mut AppData, dst: &mut AppData, classes: &[String]) ->
         }
     }
     src.settings.classes.retain(|c| !targets.contains(c.name.as_str()));
-    for col in &src.score_columns {
-        if !dst.score_columns.contains(col) {
-            dst.score_columns.push(col.clone());
+    for col in score_columns {
+        if !dst.score_columns.contains(&col) {
+            dst.score_columns.push(col);
         }
     }
+    // "Sumber nilai" mapel yang sama bisa ditulis berbeda di jenjang tujuan
+    crate::subjects::relink(dst);
     crate::importer::ensure_class_configs(dst);
     report
 }
@@ -201,5 +204,24 @@ mod tests {
         assert_ne!(moved.id, "2", "id bentrok diganti");
         assert_eq!(moved.attendance, "99% (Present)", "isian rapor ikut pindah");
         assert_eq!(sd.settings.classes.iter().find(|c| c.name == "I-C").unwrap().homeroom_teacher, "Bu Wali SD");
+    }
+
+    #[test]
+    fn scores_follow_the_subject_of_the_other_level() {
+        use crate::model::{ScoreEntry, SubjectConfig};
+        let subject = |source: &str| vec![SubjectConfig { id: "b".into(), name: "Bahasa Indonesia".into(), source_key: source.into(), ..Default::default() }];
+        let mut smp = AppData::default();
+        smp.settings.subjects = subject("Bhs. Indo");
+        smp.students = vec![Student {
+            id: "1".into(),
+            name: "Anak SD".into(),
+            class_name: "I-C".into(),
+            scores: [("BHSINDO".to_string(), ScoreEntry { ph: Some(82.0), ..Default::default() })].into(),
+            ..Default::default()
+        }];
+        let mut sd = AppData::default();
+        sd.settings.subjects = subject("B. INDO");
+        move_classes(&mut smp, &mut sd, &["I-C".into()]);
+        assert_eq!(sd.students[0].scores["BINDO"].ph, Some(82.0));
     }
 }

@@ -109,13 +109,33 @@ export async function importWizard(kind, onDone, app = null) {
 
   const sheetPicker = sheets.length > 1
     ? h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Sheet'),
-      h('select', { onchange: (e) => { sheet = sheets[Number(e.target.value)]; renderClasses(); renderSecond(); } },
+      h('select', { onchange: (e) => { sheet = sheets[Number(e.target.value)]; renderClasses(); renderSecond(); renderSubjects(); } },
         sheets.map((s, i) => h('option', { value: String(i) }, s.name))))
     : h('p', {}, 'Sheet: ', h('b', {}, sheet.name));
 
+  // mapel di rapor dan kolom Excel yang mengisinya, supaya kelihatan sebelum diimpor
+  const subjectBox = h('div', { class: 'stack', style: { gap: '8px' } });
+  function renderSubjects() {
+    const linked = new Set(sheet.links.map((l) => l.label));
+    const others = sheet.subjects.filter((s) => !linked.has(s));
+    subjectBox.replaceChildren(
+      h('div', { class: 'eyebrow' }, 'Mapel di rapor dan kolomnya di Excel'),
+      h('div', { class: 'sheet scroll', style: { maxHeight: '230px' } }, h('table', { class: 'ledger' },
+        h('thead', {}, h('tr', {}, h('th', {}, 'Mapel di rapor'), h('th', {}, 'Diisi dari kolom'))),
+        h('tbody', {},
+          sheet.links.map((l) => h('tr', {}, h('td', {}, l.subject), h('td', {}, h('b', {}, l.label)))),
+          sheet.missing.map((m) => h('tr', {}, h('td', {}, m), h('td', { style: { color: 'var(--warn)' } }, 'tidak ada di file ini')))))),
+      sheet.missing.length
+        ? h('p', { class: 'hint', style: { margin: 0 } }, 'Kolomnya sebenarnya ada? Samakan "Sumber nilai" mapel itu di Pengaturan → Mapel dengan judul kolomnya di Excel, lalu impor lagi.')
+        : '',
+      h('p', { class: 'hint', style: { margin: 0 } },
+        others.length ? `Kolom lain (${others.join(', ')}) ikut disimpan, jadi kalau mapelnya nanti ditambahkan ke rapor tidak perlu impor ulang. ` : '',
+        'Sel kosong di file tidak menghapus nilai yang sudah ada.'));
+  }
+  if (kind === 'scores') renderSubjects();
+
   const desc = kind === 'scores'
-    ? h('p', { class: 'hint' }, 'Mapel yang terbaca: ', h('b', {}, sheet.subjects.join(', ')),
-      '. Semua mapel disimpan, jadi mapel baru di rapor tidak perlu impor ulang. Sel kosong di file tidak menghapus nilai yang sudah ada.')
+    ? subjectBox
     : kind === 'attendance'
       ? h('div', { class: 'stack', style: { gap: '10px' } },
         h('p', { class: 'hint' }, 'Kolom yang terbaca: ', h('b', {}, sheet.subjects.join(', ') || 'Kehadiran'),

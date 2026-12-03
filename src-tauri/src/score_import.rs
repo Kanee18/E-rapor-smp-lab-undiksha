@@ -9,12 +9,13 @@
 
 use crate::grading::{fmt_num, parse_number};
 use crate::importer::{cell, cell_text, count_classes, format_nisn, header, read_grid, ApproxMatch, ClassCount, Grid, Unmatched};
-use crate::model::{canonical_key, AppData, GradingConfig, ScoreEntry, SECOND_KINDS};
+use crate::model::{canonical_key, AppData, GradingConfig, ScoreEntry, SubjectConfig, SECOND_KINDS};
 use crate::names::{match_names, normalize_name, MatchKind};
 use crate::student_flex::{
     canonical_class, class_from_text, col_letter, has_sub_header, is_footer_row, is_name_header, known_classes, resolve_class,
     tidy_class, ColumnInfo,
 };
+use crate::subjects::{is_placeholder, is_subject, names_something, starts_over, storage_labels};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
@@ -62,6 +63,14 @@ pub struct PreviewRow {
     pub values: Vec<String>,
 }
 
+/// Kolom-kolom berisi nilai yang nama mapelnya tidak ada di file. Guru memilih mapelnya sekali untuk semuanya.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct UnnamedColumns {
+    pub cols: Vec<usize>,
+    /// Huruf kolom di Excel, mis. "H dan I".
+    pub letters: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ScorePreview {
     pub columns: Vec<ColumnInfo>,
@@ -79,6 +88,8 @@ pub struct ScorePreview {
     pub second_kinds: Vec<String>,
     /// Nilai kedua yang akan diimpor (pilihan guru, atau satu-satunya di file).
     pub second_used: Option<String>,
+    /// Harus dipilih mapelnya (atau dilewati) sebelum impor.
+    pub unnamed: Vec<UnnamedColumns>,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -194,56 +205,119 @@ fn is_summary(h: &str) -> bool {
         || matches!(h, "RATA RATA" | "RATA2" | "RERATA" | "AVERAGE")
 }
 
-/// Mapel di Pengaturan yang disebut di teks (nama sheet, judul tabel, nama file).
-fn subject_in_text(data: &AppData, texts: &[String]) -> Option<String> {
-    let hay: Vec<String> = texts.iter().map(|t| format!(" {} ", normalize_name(t))).collect();
-    let hay_compact: Vec<String> = texts.iter().map(|t| canonical_key(t)).collect();
-    data.settings.subjects.iter().find_map(|s| {
-        let key = s.source_key.trim();
-        let hit = |needle: &str| {
-            let n = normalize_name(needle);
-            !n.is_empty() && (hay.iter().any(|h| h.contains(&format!(" {n} "))) || hay_compact.iter().any(|h| *h == canonical_key(needle)))
-        };
-        (hit(key) || hit(&s.name)).then(|| key.to_string())
+/// Judul satu kolom.
+struct ColumnTitle {
+    /// Judul yang sudah dinormalkan, dengan judul mapel di atasnya: "IPA PH".
+    text: String,
+    /// Judul mapel di atasnya persis seperti ditulis ("Seni Tari"); kosong kalau tidak ada.
+    top: String,
+    /// Kolom-kolom di bawah satu judul mapel punya nomor yang sama.
+    group: usize,
+}
+
+/// Baris judul tabel: (baris nama mapel, baris judul kolom).
+/// - "Nama" digabung dua baris, "IPA" di atas "PH | PTS": (baris "Nama", baris di bawahnya);
+/// - "Nama" sebaris dengan "PH | PTS", nama mapel ditulis di baris atasnya: (baris atas, baris "Nama");
+/// - satu baris judul saja: (None, baris "Nama").
+fn title_rows(subjects: &[SubjectConfig], grid: &Grid, hr: usize, name_col: usize) -> (Option<usize>, usize) {
+    if has_sub_header(grid, hr, name_col) {
+        return (Some(hr), hr + 1);
+    }
+    let above = hr.checked_sub(1).filter(|&r| {
+        (name_col + 1..grid[r].len()).any(|c| {
+            let t = cell_text(&grid[r][c]);
+            is_part_title(&header(cell(grid, hr, c))) && (is_subject(&t) || crate::subjects::find(subjects, &t).is_some())
+        })
+    });
+    (above, hr)
+}
+
+/// Judul yang hanya menyebut bagian nilai: "PH", "NH 1", "PTS / SAS".
+fn is_part_title(h: &str) -> bool {
+    read_header(h).is_some_and(|hp| hp.subject.is_empty())
+}
+
+/// Judul semua kolom. Nama mapel di atas judul bagian ("IPA" di atas "PH" dan "PTS") berlaku ke kanan sampai nama
+/// berikutnya, atau sampai judul bagiannya berulang (PH, PTS, PH, …): itu mapel lain yang namanya belum ditulis.
+fn column_titles(grid: &Grid, (top_row, own_row): (Option<usize>, usize), name_col: usize, width: usize) -> Vec<ColumnTitle> {
+    let merged_down = top_row.is_some_and(|r| !cell_text(cell(grid, r, name_col)).is_empty());
+    let mut group = 0;
+    let mut carry = String::new();
+    let mut seen: Vec<String> = Vec::new();
+    (0..width)
+        .map(|c| {
+            let own = header(cell(grid, own_row, c));
+            let part = c > name_col && is_part_title(&own);
+            let mut top = match top_row {
+                Some(r) if merged_down || part => cell_text(cell(grid, r, c)),
+                _ => String::new(),
+            };
+            if !top.is_empty() {
+                group += 1;
+                seen.clear();
+                if is_placeholder(&top) {
+                    top.clear();
+                }
+                // "Kelas" digabung ke bawah: judul kolom itu saja, bukan nama mapel untuk kolom di kanannya
+                carry = if own.is_empty() { String::new() } else { top.clone() };
+            } else if c > name_col && !own.is_empty() {
+                if part && starts_over(&seen, &own) {
+                    group += 1;
+                    seen.clear();
+                    carry.clear();
+                }
+                top = carry.clone();
+            }
+            if part {
+                seen.push(own.clone());
+            }
+            let text = [normalize_name(&top), own].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
+            ColumnTitle { text, top, group }
+        })
+        .collect()
+}
+
+/// Isian "Mata pelajaran: IPA" di atas tabel: dalam satu sel, atau label dan isinya di sel sebelahnya.
+fn typed_subject(grid: &Grid, hr: usize) -> Option<String> {
+    let is_label = |t: &str| matches!(normalize_name(t).as_str(), "MATA PELAJARAN" | "MAPEL" | "NAMA MAPEL" | "MATA PELAJARAN MAPEL" | "BIDANG STUDI" | "SUBJECT");
+    let tidy = |t: &str| t.trim().trim_start_matches(':').trim().to_string();
+    grid.iter().take(hr).find_map(|row| {
+        row.iter().enumerate().find_map(|(c, d)| {
+            let t = cell_text(d);
+            let value = match t.split_once(':') {
+                Some((l, v)) if is_label(l) && !v.trim().is_empty() => tidy(v),
+                _ if is_label(&t) => row[c + 1..].iter().map(|d| tidy(&cell_text(d))).find(|t| !t.is_empty())?,
+                _ => return None,
+            };
+            names_something(&value).then_some(value)
+        })
     })
 }
 
-/// Nama mapel yang setara (Indonesia / singkatan / Inggris), untuk mencocokkan nama mapel
-/// yang ditulis guru di template dengan nama/sumber nilai di Pengaturan.
-const SUBJECT_ALIASES: &[&[&str]] = &[
-    &["MATEMATIKA", "MAT", "MTK", "MATHEMATICS", "MATH", "MATHS"],
-    &["IPA", "SCIENCE", "ILMU PENGETAHUAN ALAM", "SAINS"],
-    &["IPS", "SOCIAL STUDIES", "ILMU PENGETAHUAN SOSIAL"],
-    &["BAHASA INDONESIA", "B INDO", "B INDONESIA", "BINDO", "INDONESIAN", "BAHASA INDO"],
-    &["BAHASA INGGRIS", "B ING", "B INGGRIS", "BING", "ENGLISH"],
-    &["BAHASA BALI", "B BALI", "BBALI"],
-    &["PJOK", "PENJAS", "PENJASKES", "PENJASORKES", "PHYSICAL EDUCATION"],
-    &["PENDIDIKAN PANCASILA", "PANCASILA", "PKN", "PPKN"],
-    &["AGAMA", "PENDIDIKAN AGAMA"],
-    &["SENI BUDAYA", "SENI", "SBDP", "ART", "ARTS"],
-    &["INFORMATIKA", "TIK", "ICT", "COMPUTER SCIENCE"],
-];
-
-/// Nama mapel yang diketik guru (mis. "Matematika") → kunci mapel di Pengaturan (mis. "MAT").
-fn subject_by_alias(data: &AppData, typed: &str) -> Option<String> {
-    let t = format!(" {} ", normalize_name(typed));
-    let group = SUBJECT_ALIASES.iter().find(|g| g.iter().any(|a| t.contains(&format!(" {a} "))))?;
-    data.settings.subjects.iter().find_map(|s| {
-        let names = [format!(" {} ", normalize_name(&s.source_key)), format!(" {} ", normalize_name(&s.name))];
-        group.iter().any(|a| names.iter().any(|n| n.contains(&format!(" {a} ")))).then(|| s.source_key.clone())
-    })
+/// Mapel untuk kolom "PH"/"PTS" yang tidak menyebut mapel: dari nama sheet, judul tabel, atau nama file.
+fn subject_around(data: &AppData, grid: &Grid, hr: usize, sheet: &str, file_stem: &str) -> Option<String> {
+    let mut texts: Vec<String> = vec![sheet.to_string()];
+    texts.extend(grid.iter().take(hr).flat_map(|row| row.iter().map(cell_text)).filter(|t| !t.is_empty()));
+    texts.push(file_stem.to_string());
+    if let Some(s) = texts.iter().find_map(|t| crate::subjects::mentioned(&data.settings.subjects, t)) {
+        return Some(s.source_key.trim().to_string());
+    }
+    // belum ada di Pengaturan: nama sheet kalau memang nama mapel, atau mapel yang disebut di judul/nama file
+    let generic = normalize_name(sheet);
+    let looks_generic = generic.starts_with("SHEET") || generic.starts_with("LEMBAR") || generic.contains("NILAI") || generic.contains("REKAP");
+    let own = !looks_generic && (is_subject(sheet) || canonical_class(sheet).is_none()) && sheet.chars().count() <= 24 && names_something(sheet);
+    let label = if own { Some(sheet.trim().to_string()) } else { texts.iter().find_map(|t| crate::subjects::mentioned_group(t)) }?;
+    storage_labels(data, &[label]).pop()
 }
 
-/// Judul dari file → kunci mapel di Pengaturan kalau setara ("B.Indo" = "B. INDO"), selain itu apa adanya.
-fn subject_key(data: &AppData, label: &str) -> String {
-    let k = canonical_key(label);
-    data.settings
-        .subjects
-        .iter()
-        .find(|s| canonical_key(&s.source_key) == k || canonical_key(&s.name) == k)
-        .map(|s| s.source_key.clone())
-        .or_else(|| data.score_columns.iter().find(|c| canonical_key(c) == k).cloned())
-        .unwrap_or_else(|| label.trim().to_string())
+/// Nama kelas dari nama sheet atau nama file. Nama mapel bukan kelas: "IPA" ≠ "I-PA".
+fn class_name_in(text: &str) -> Option<String> {
+    canonical_class(text).filter(|_| !is_subject(text))
+}
+
+/// Baris pemisah kelas di dalam tabel: "IX-1", "KELAS IX 1".
+fn section_class(text: &str) -> Option<String> {
+    class_from_text(text).or_else(|| class_name_in(text).filter(|c| c.contains('-')))
 }
 
 fn is_score_value(d: &calamine::Data) -> bool {
@@ -261,25 +335,10 @@ pub fn guess_mapping(data: &AppData, grid: &Grid, sheet: &str, file_stem: &str) 
     let (hr, name_col) = (0..grid.len().min(30)).find_map(|r| {
         (0..grid[r].len()).find(|&c| is_name_header(&header(cell(grid, r, c)))).map(|c| (r, c))
     })?;
-    let sub = has_sub_header(grid, hr, name_col);
-    let first_data = if sub { hr + 2 } else { hr + 1 };
+    let title_rows = title_rows(&data.settings.subjects, grid, hr, name_col);
+    let first_data = title_rows.1 + 1;
     let width = grid.iter().skip(hr).take(80).map(|r| r.len()).max().unwrap_or(0);
-    // judul atas yang digabung (mis. "IPA" di atas PH & PTS) berlaku ke kanan sampai judul berikutnya
-    let mut top_carry = String::new();
-    let headers: Vec<String> = (0..width)
-        .map(|c| {
-            let top = header(cell(grid, hr, c));
-            if !top.is_empty() {
-                top_carry = top.clone();
-            }
-            if !sub {
-                return top;
-            }
-            let bottom = header(cell(grid, hr + 1, c));
-            let top = if top.is_empty() && c > name_col && !bottom.is_empty() { top_carry.clone() } else { top };
-            [top, bottom].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ")
-        })
-        .collect();
+    let titles = column_titles(grid, title_rows, name_col, width);
     let data_rows: Vec<usize> = (first_data..grid.len())
         .filter(|&r| {
             let n = cell_text(cell(grid, r, name_col));
@@ -288,28 +347,18 @@ pub fn guess_mapping(data: &AppData, grid: &Grid, sheet: &str, file_stem: &str) 
         .take(200)
         .collect();
 
-    // teks di luar tabel untuk menebak mapel & kelas
-    let mut around: Vec<String> = vec![sheet.to_string(), file_stem.to_string()];
-    around.extend((0..hr).flat_map(|r| grid[r].iter().map(cell_text)).filter(|t| !t.is_empty()));
-    // isian "Mata pelajaran: …" di atas tabel (template baku): dipakai apa adanya kalau tidak ada di Pengaturan
-    let typed_subject = (0..hr).find_map(|r| {
-        let row = &grid[r];
-        let at = (0..row.len()).find(|&c| matches!(header(&row[c]).as_str(), "MATA PELAJARAN" | "MAPEL" | "MATA PELAJARAN MAPEL" | "SUBJECT"))?;
-        (at + 1..row.len()).map(|c| cell_text(&row[c])).find(|t| !t.is_empty())
-    });
-    let sheet_subject = subject_in_text(data, &around)
-        .or_else(|| typed_subject.as_deref().and_then(|t| subject_by_alias(data, t)))
-        .or(typed_subject)
-        .or_else(|| {
-        let generic = normalize_name(sheet);
-        let looks_generic = generic.starts_with("SHEET") || generic.starts_with("LEMBAR") || generic.contains("NILAI") || generic.contains("REKAP");
-        (!looks_generic && canonical_class(sheet).is_none() && sheet.chars().count() <= 24).then(|| sheet.trim().to_string())
-    });
-
+    struct Found {
+        sc: ScoreColumn,
+        hp: HeaderPart,
+        /// Nama mapel di file; kosong kalau tidak ditulis.
+        label: String,
+        group: usize,
+        filled: bool,
+    }
     let mut m = ScoreMapping { header_row: first_data - 1, name: Some(name_col), ..Default::default() };
-    let mut found: Vec<(ScoreColumn, HeaderPart)> = Vec::new();
+    let mut found: Vec<Found> = Vec::new();
     for c in (0..width).filter(|&c| c != name_col) {
-        let h = &headers[c];
+        let h = &titles[c].text;
         if h.is_empty() {
             continue;
         }
@@ -335,40 +384,74 @@ pub fn guess_mapping(data: &AppData, grid: &Grid, sheet: &str, file_stem: &str) 
         if !vals.is_empty() && numeric * 10 < vals.len() * 7 {
             continue;
         }
-        let label = if hp.subject.is_empty() { sheet_subject.clone().unwrap_or_default() } else { hp.subject.clone() };
-        let subject = if label.is_empty() { String::new() } else { subject_key(data, &label) };
-        found.push((ScoreColumn { col: c, subject, part: hp.part.to_string() }, hp));
+        let top = titles[c].top.trim();
+        let label = if normalize_name(top) == hp.subject { top.to_string() } else { hp.subject.clone() };
+        found.push(Found {
+            sc: ScoreColumn { col: c, subject: String::new(), part: hp.part.to_string() },
+            label: if names_something(&label) { label } else { String::new() },
+            group: titles[c].group,
+            filled: !vals.is_empty(),
+            hp,
+        });
     }
+    // mapel yang belum ada nilainya sama sekali (kotak template yang tidak dipakai) tidak ikut
+    let of = |f: &Found| if f.label.is_empty() { format!("#{}", f.group) } else { canonical_key(&f.label) };
+    let filled: HashSet<String> = found.iter().filter(|f| f.filled).map(of).collect();
+    let single = found.iter().map(of).collect::<HashSet<_>>().len() == 1;
+    found.retain(|f| filled.contains(&of(f)) || single || (filled.is_empty() && !f.label.is_empty()));
+
+    // judul di file → mapel di Pengaturan
+    let mut labels: Vec<String> = Vec::new();
+    for f in found.iter().filter(|f| !f.label.is_empty()) {
+        if !labels.contains(&f.label) {
+            labels.push(f.label.clone());
+        }
+    }
+    let stored = storage_labels(data, &labels);
+    let typed = typed_subject(grid, hr).and_then(|t| storage_labels(data, &[t]).pop());
+    let unlabelled = match typed {
+        Some(t) => Some(t),
+        None if labels.is_empty() => subject_around(data, grid, hr, sheet, file_stem),
+        None => None,
+    }
+    .filter(|t| !stored.iter().any(|s| canonical_key(s) == canonical_key(t)));
+    // nama di luar tabel hanya untuk kelompok tanpa nama yang pertama; kelompok berikutnya mapel lain → ditanyakan
+    let first_group = found.iter().find(|f| f.label.is_empty()).map(|f| f.group);
+    for f in &mut found {
+        f.sc.subject = match labels.iter().position(|l| *l == f.label) {
+            Some(i) => stored[i].clone(),
+            None if Some(f.group) == first_group => unlabelled.clone().unwrap_or_default(),
+            None => String::new(),
+        };
+    }
+
     // kolom "PTS / SAS" (template baku) = nilai kedua yang dipakai di Pengaturan
     let current = data.settings.grading.second().to_uppercase();
     let second_part = SECOND_KINDS.iter().copied().find(|k| *k == current).unwrap_or("PTS");
-    for (sc, hp) in found.iter_mut().filter(|(sc, _)| sc.part == "second") {
-        sc.part = second_part.into();
-        hp.part = second_part;
+    for f in found.iter_mut().filter(|f| f.sc.part == "second") {
+        f.sc.part = second_part.into();
+        f.hp.part = second_part;
     }
     // per mapel: kolom rata-rata menggantikan kolom per ulangan; nilai akhir hanya dipakai
     // kalau tidak ada PH/PTS (supaya rumus bobot di Pengaturan tetap berlaku)
-    let keep: Vec<ScoreColumn> = found
+    let same = |a: &Found, b: &Found| if a.sc.subject.is_empty() { b.sc.subject.is_empty() && a.group == b.group } else { a.sc.subject == b.sc.subject };
+    m.scores = found
         .iter()
-        .filter(|(sc, hp)| {
-            let same = |p: &str| found.iter().filter(|(o, _)| o.subject == sc.subject && o.part == p).collect::<Vec<_>>();
-            if hp.single && same(&sc.part).iter().any(|(_, o)| !o.single) {
+        .filter(|f| {
+            let mut mine = found.iter().filter(|o| same(f, o));
+            if f.hp.single && mine.clone().any(|o| o.sc.part == f.sc.part && !o.hp.single) {
                 return false;
             }
-            if sc.part == "final" && found.iter().any(|(o, _)| o.subject == sc.subject && (o.part == "ph" || is_second(&o.part))) {
-                return false;
-            }
-            true
+            !(f.sc.part == "final" && mine.any(|o| o.sc.part == "ph" || is_second(&o.sc.part)))
         })
-        .map(|(sc, _)| sc.clone())
+        .map(|f| f.sc.clone())
         .collect();
-    m.scores = keep;
 
     // kelas: kolom → baris pemisah kelas di tabel → judul di atas tabel → nama sheet → nama file
     let mut source = String::new();
     let has_sections = data_rows.is_empty()
         || (first_data..grid.len()).any(|r| {
-            cell_text(cell(grid, r, name_col)).is_empty() && class_from_text(&cell_text(cell(grid, r, 0))).or_else(|| canonical_class(&cell_text(cell(grid, r, 0))).filter(|c| c.contains('-'))).is_some()
+            cell_text(cell(grid, r, name_col)).is_empty() && section_class(&cell_text(cell(grid, r, 0))).is_some()
         });
     if m.class.is_some() {
         source = "kolom kelas".into();
@@ -377,10 +460,10 @@ pub fn guess_mapping(data: &AppData, grid: &Grid, sheet: &str, file_stem: &str) 
     } else if let Some(c) = (0..hr).flat_map(|r| grid[r].iter()).find_map(|d| class_from_text(&cell_text(d))) {
         m.default_class = c;
         source = "judul tabel".into();
-    } else if let Some(c) = canonical_class(sheet).filter(|_| sheet.trim().chars().count() <= 8).or_else(|| class_from_text(sheet)) {
+    } else if let Some(c) = class_name_in(sheet).filter(|_| sheet.trim().chars().count() <= 8).or_else(|| class_from_text(sheet)) {
         m.default_class = c;
         source = "nama sheet".into();
-    } else if let Some(c) = class_from_text(file_stem).or_else(|| canonical_class(file_stem)) {
+    } else if let Some(c) = class_from_text(file_stem).or_else(|| class_name_in(file_stem)) {
         m.default_class = c;
         source = "nama file".into();
     }
@@ -441,15 +524,33 @@ fn only_used_second(m: &ScoreMapping, used: Option<&str>) -> ScoreMapping {
     out
 }
 
+/// Baca nilai sesuai pemetaan yang sudah lengkap.
 fn parse_rows(grid: &Grid, m: &ScoreMapping, g: &GradingConfig) -> Result<(Vec<ParsedRow>, Vec<String>), String> {
-    let name_col = m.name.ok_or("Pilih kolom Nama dulu")?;
-    if m.scores.iter().any(|s| s.subject.trim().is_empty()) {
-        return Err("Ada kolom nilai yang belum dipilih mapelnya".into());
+    let blank: Vec<usize> = m.scores.iter().filter(|s| s.subject.trim().is_empty()).map(|s| s.col).collect();
+    if !blank.is_empty() {
+        return Err(format!("Pilih dulu mapel untuk kolom {}", letters(&blank)));
     }
-    let keys = groups(m);
-    if keys.is_empty() {
+    if groups(m).is_empty() {
         return Err(format!("Pilih minimal satu kolom nilai (mapel · PH / {} / Nilai akhir)", g.second()));
     }
+    read_rows(grid, m)
+}
+
+/// "H", "H dan I", "H, I, dan J".
+fn letters(cols: &[usize]) -> String {
+    let l: Vec<String> = cols.iter().map(|c| col_letter(*c)).collect();
+    match l.as_slice() {
+        [] => String::new(),
+        [a] => a.clone(),
+        [a, b] => format!("{a} dan {b}"),
+        [head @ .., last] => format!("{}, dan {last}", head.join(", ")),
+    }
+}
+
+/// Baris siswa beserta nilai dari kolom yang mapelnya sudah diketahui.
+fn read_rows(grid: &Grid, m: &ScoreMapping) -> Result<(Vec<ParsedRow>, Vec<String>), String> {
+    let name_col = m.name.ok_or("Pilih kolom Nama dulu")?;
+    let keys = groups(m);
     let mut section: Option<String> = None;
     let mut rows = Vec::new();
     let mut invalid = Vec::new();
@@ -458,8 +559,7 @@ fn parse_rows(grid: &Grid, m: &ScoreMapping, g: &GradingConfig) -> Result<(Vec<P
         if name.is_empty() {
             let first = cell(grid, r, 0);
             if matches!(first, calamine::Data::String(_)) {
-                let t = cell_text(first);
-                if let Some(c) = class_from_text(&t).or_else(|| canonical_class(&t).filter(|c| c.contains('-'))) {
+                if let Some(c) = section_class(&cell_text(first)) {
                     section = Some(c);
                 }
             }
@@ -523,7 +623,7 @@ fn subject_choices(data: &AppData, m: &ScoreMapping) -> Vec<SubjectChoice> {
         .filter(|s| !s.source_key.trim().is_empty())
         .map(|s| SubjectChoice { key: s.source_key.clone(), name: s.name.clone(), on_report: true })
         .collect();
-    let extra = data.score_columns.iter().cloned().chain(m.scores.iter().map(|s| s.subject.clone()));
+    let extra = crate::subjects::off_report_labels(data).into_iter().chain(m.scores.iter().map(|s| s.subject.clone()));
     for k in extra {
         if !k.trim().is_empty() && !out.iter().any(|c| canonical_key(&c.key) == canonical_key(&k)) {
             out.push(SubjectChoice { name: k.clone(), key: k, on_report: false });
@@ -542,10 +642,17 @@ pub fn inspect(data: &AppData, path: &Path, sheet: &str, mapping: Option<ScoreMa
     };
     let hr = m.header_row.min(grid.len().saturating_sub(1));
     let width = grid.iter().skip(hr.saturating_sub(1)).take(80).map(|r| r.len()).max().unwrap_or(0);
+    let name_col = m.name.unwrap_or(0);
+    let name_row = if hr > 0 && cell_text(cell(&grid, hr, name_col)).is_empty() { hr - 1 } else { hr };
+    let heads = column_titles(&grid, title_rows(&data.settings.subjects, &grid, name_row, name_col), name_col, width);
     let columns = (0..width)
         .map(|c| {
-            let titles: Vec<String> =
-                (hr.saturating_sub(1)..=hr).map(|r| cell_text(cell(&grid, r, c))).filter(|t| !t.is_empty()).collect();
+            let mut titles: Vec<String> =
+                (hr.saturating_sub(1)..=hr).map(|r| cell_text(cell(&grid, r, c))).filter(|t| !t.is_empty() && !is_placeholder(t)).collect();
+            // nama mapel yang digabung di atas beberapa kolom ditampilkan di semuanya ("IPA / PTS")
+            if titles.len() == 1 && !heads[c].top.is_empty() && titles[0] != heads[c].top {
+                titles.insert(0, heads[c].top.clone());
+            }
             let samples = (hr + 1..grid.len())
                 .map(|r| cell_text(cell(&grid, r, c)))
                 .filter(|t| !t.is_empty())
@@ -558,12 +665,24 @@ pub fn inspect(data: &AppData, path: &Path, sheet: &str, mapping: Option<ScoreMa
     let subjects = subject_choices(data, &m);
     let second_kinds = mapped_second_kinds(&m);
     let second_used = crate::model::choose_second(&second_kinds, second, data.settings.grading.second());
+    let mut unnamed: Vec<(usize, UnnamedColumns)> = Vec::new();
+    for sc in m.scores.iter().filter(|s| s.subject.trim().is_empty()) {
+        let group = heads.get(sc.col).map(|h| h.group).unwrap_or(0);
+        match unnamed.iter_mut().find(|(g, _)| *g == group) {
+            Some((_, u)) => u.cols.push(sc.col),
+            None => unnamed.push((group, UnnamedColumns { cols: vec![sc.col], letters: String::new() })),
+        }
+    }
+    let unnamed: Vec<UnnamedColumns> = unnamed.into_iter().map(|(_, u)| UnnamedColumns { letters: letters(&u.cols), ..u }).collect();
     let used = only_used_second(&m, second_used.as_deref());
     let keys = groups(&used);
     let name_of = |k: &str| subjects.iter().find(|s| s.key == k).map(|s| s.name.clone()).unwrap_or_else(|| k.to_string());
     let parts = keys.iter().map(|(s, p)| format!("{} · {}", name_of(s), part_label(p))).collect();
     let mut warnings = Vec::new();
-    let (rows, invalid) = match parse_rows(&grid, &used, &data.settings.grading) {
+    if keys.is_empty() && unnamed.is_empty() {
+        warnings.push("Belum ada kolom nilai yang terisi. Isi dulu nilainya di Excel, atau pilih kolomnya di tabel \"Kolom nilai\".".to_string());
+    }
+    let (rows, invalid) = match read_rows(&grid, &used) {
         Ok(x) => x,
         Err(e) => {
             return Ok(ScorePreview {
@@ -578,14 +697,19 @@ pub fn inspect(data: &AppData, path: &Path, sheet: &str, mapping: Option<ScoreMa
                 warnings: vec![e],
                 second_kinds,
                 second_used,
+                unnamed,
             })
         }
     };
     if !invalid.is_empty() {
         warnings.push(format!("{} isian bukan angka 0–100 dan akan dilewati, mis. {}", invalid.len(), invalid[0]));
     }
-    let off_report: Vec<String> =
-        keys.iter().map(|(s, _)| s.clone()).filter(|s| !subjects.iter().any(|c| c.key == *s && c.on_report)).collect::<HashSet<_>>().into_iter().collect();
+    let mut off_report: Vec<&str> = Vec::new();
+    for (key, _) in &keys {
+        if !off_report.contains(&key.as_str()) && !subjects.iter().any(|c| c.key == *key && c.on_report) {
+            off_report.push(key);
+        }
+    }
     if !off_report.is_empty() {
         warnings.push(format!(
             "Mapel {} belum ada di Pengaturan → Mapel, jadi nilainya disimpan tapi belum tercetak di rapor.",
@@ -614,6 +738,7 @@ pub fn inspect(data: &AppData, path: &Path, sheet: &str, mapping: Option<ScoreMa
         warnings,
         second_kinds,
         second_used,
+        unnamed,
     })
 }
 
@@ -751,6 +876,7 @@ pub fn import(
     let mapping = only_used_second(mapping, used.as_deref());
     let (rows, invalid) = parse_rows(&grid, &mapping, &data.settings.grading)?;
     let mut report = apply_rows(data, rows, invalid, classes)?;
+    crate::subjects::relink(data);
     if let Some(k) = &used {
         if *k != current {
             data.settings.grading.second_label = k.clone();
@@ -956,6 +1082,125 @@ mod tests {
         assert_eq!(d.students[0].scores["IPA"].ph, Some(88.0));
         assert_eq!(d.students[1].scores["IPA"].pts, Some(75.0), "sel kosong tidak menghapus");
         assert_eq!(d.students[2].scores.get("IPA"), None);
+    }
+
+    fn mapped(m: &ScoreMapping) -> Vec<(usize, &str, &str)> {
+        m.scores.iter().map(|c| (c.col, c.subject.as_str(), c.part.as_str())).collect()
+    }
+
+    /// "Sumber nilai" Bahasa Indonesia diisi dengan cara yang berbeda-beda.
+    fn data_with_source(source: &str) -> AppData {
+        let mut d = data();
+        d.settings.subjects.iter_mut().find(|x| x.name.contains("Indonesia")).unwrap().source_key = source.into();
+        d
+    }
+
+    #[test]
+    fn bahasa_indonesia_is_found_however_the_source_and_the_column_are_written() {
+        let spellings = ["B. INDO", "bahasa Indo", "Indo", "Indonesia", "Bahasa Indonesia", "Bhs. Indonesia"];
+        for source in spellings {
+            let d = data_with_source(source);
+            for title in spellings {
+                // nama mapel di atas PH & PTS
+                let g: Grid = vec![
+                    vec![s("No"), s("Nama"), s(title), Data::Empty],
+                    vec![Data::Empty, Data::Empty, s("PH"), s("PTS")],
+                    vec![n(1.0), s("Made Dewi Lestari"), n(88.0), n(90.0)],
+                ];
+                let (m, _) = guess_mapping(&d, &g, "Nilai", "").unwrap();
+                assert_eq!(mapped(&m), [(2, source, "ph"), (3, source, "PTS")], "sumber {source:?}, judul {title:?}");
+                // judul satu baris
+                let g: Grid = vec![
+                    vec![s("No"), s("Nama"), s(&format!("{title} PH")), s(&format!("{title} PTS"))],
+                    vec![n(1.0), s("Made Dewi Lestari"), n(88.0), n(90.0)],
+                ];
+                let (m, _) = guess_mapping(&d, &g, "Nilai", "").unwrap();
+                assert_eq!(mapped(&m), [(2, source, "ph"), (3, source, "PTS")], "sumber {source:?}, judul {title:?}");
+                // nama mapel di nama sheet, di nama file, dan di kotak "Mata pelajaran"
+                let plain = |top: Vec<Data>| -> Grid {
+                    vec![top, vec![s("No"), s("Nama"), s("PH"), s("PTS")], vec![n(1.0), s("Made Dewi Lestari"), n(88.0), n(90.0)]]
+                };
+                for (g, sheet, file) in [
+                    (plain(vec![]), title, "nilai"),
+                    (plain(vec![]), "Sheet1", title),
+                    (plain(vec![s("Mata pelajaran:"), s(title)]), "IPA", "nilai matematika"),
+                    (plain(vec![s(&format!("Mapel : {title}"))]), "Sheet1", "nilai"),
+                ] {
+                    let (m, _) = guess_mapping(&d, &g, sheet, file).unwrap();
+                    assert_eq!(mapped(&m), [(2, source, "ph"), (3, source, "PTS")], "sumber {source:?}, sheet {sheet:?}, file {file:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn sheet_named_after_a_subject_is_not_a_class() {
+        let g: Grid = vec![vec![s("No"), s("Nama"), s("PH"), s("PTS")], vec![n(1.0), s("Made Dewi Lestari"), n(88.0), n(90.0)]];
+        let (m, _) = guess_mapping(&data(), &g, "IPA", "Nilai IX-1").unwrap();
+        assert_eq!((m.scores[0].subject.as_str(), m.default_class.as_str()), ("IPA", ""), "bukan kelas \"I-PA\"");
+        let (m, src) = guess_mapping(&data(), &g, "IX-1", "IPA").unwrap();
+        assert_eq!((m.scores[0].subject.as_str(), m.default_class.as_str(), src.as_str()), ("IPA", "IX-1", "nama sheet"));
+    }
+
+    #[test]
+    fn several_subjects_side_by_side_and_unnamed_ones_are_asked() {
+        let e = || Data::Empty;
+        let row = |v: &[f64]| [vec![n(1.0), s("Made Dewi Lestari"), s("IX-1")], v.iter().map(|x| n(*x)).collect()].concat();
+        // IPA | (belum ditulis) | MAT | (kotak template yang tidak dipakai)
+        let g: Grid = vec![
+            vec![s("No"), s("Nama"), s("Kelas"), s("IPA"), e(), s("Tulis nama mapel"), e(), s("Matematika"), e(), s("Tulis nama mapel"), e()],
+            vec![e(), e(), e(), s("PH"), s("PTS"), s("PH"), s("PTS"), s("PH"), s("PTS"), s("PH"), s("PTS")],
+            row(&[80.0, 81.0, 82.0, 83.0, 84.0, 85.0]),
+        ];
+        let (m, _) = guess_mapping(&data(), &g, "Nilai mapel", "nilai IPA").unwrap();
+        assert_eq!(
+            mapped(&m),
+            [(3, "IPA", "ph"), (4, "IPA", "PTS"), (5, "", "ph"), (6, "", "PTS"), (7, "Matematika", "ph"), (8, "Matematika", "PTS")]
+        );
+        let err = parse_rows(&g, &m, &GradingConfig::default()).err().unwrap();
+        assert!(err.contains("kolom F dan G"), "{err}");
+
+        // kotak yang dikosongkan guru: nilainya tidak ikut ke mapel di kirinya, dan judul "Kelas" bukan nama mapel
+        let g: Grid = vec![
+            vec![s("No"), s("Nama"), s("Kelas"), e(), e(), s("IPA"), e(), e(), e()],
+            vec![e(), e(), e(), s("PH"), s("PTS"), s("PH"), s("PTS"), s("PH"), s("PTS")],
+            row(&[70.0, 71.0, 80.0, 81.0, 90.0, 91.0]),
+        ];
+        let (m, _) = guess_mapping(&data(), &g, "Nilai mapel", "").unwrap();
+        assert_eq!(mapped(&m), [(3, "", "ph"), (4, "", "PTS"), (5, "IPA", "ph"), (6, "IPA", "PTS"), (7, "", "ph"), (8, "", "PTS")]);
+        assert_eq!(m.class, Some(2));
+    }
+
+    #[test]
+    fn subject_names_in_the_row_above_the_header() {
+        // "Nama" sebaris dengan PH/PTS; nama mapel ditulis di atasnya
+        let e = || Data::Empty;
+        let g: Grid = vec![
+            vec![s("DAFTAR NILAI KELAS IX-1")],
+            vec![e(), e(), s("Bhs. Indonesia"), e(), s("Tata Boga"), e()],
+            vec![s("No"), s("Nama"), s("PH"), s("PTS"), s("PH"), s("PTS")],
+            vec![n(1.0), s("Made Dewi Lestari"), n(80.0), n(81.0), n(90.0), n(91.0)],
+        ];
+        let (m, _) = guess_mapping(&data(), &g, "Sheet1", "").unwrap();
+        assert_eq!(mapped(&m), [(2, "B. INDO", "ph"), (3, "B. INDO", "PTS"), (4, "Tata Boga", "ph"), (5, "Tata Boga", "PTS")]);
+        assert_eq!((m.header_row, m.default_class.as_str()), (2, "IX-1"));
+
+        // template lama: satu kotak "Mata pelajaran", lalu guru menambah kolom PH & PTS di kanannya
+        let old = |above: Vec<Data>| -> Grid {
+            vec![
+                vec![s("Template nilai mapel")],
+                vec![s("Mata pelajaran:"), e(), e(), s("IPA")],
+                vec![],
+                above,
+                vec![s("No"), s("Nama"), s("NIS"), s("NISN"), s("Kelas"), s("PH"), s("PTS / SAS"), s("PH"), s("PTS / SAS")],
+                vec![n(1.0), s("Made Dewi Lestari"), e(), e(), s("IX-1"), n(80.0), n(81.0), n(90.0), n(91.0)],
+            ]
+        };
+        let (m, _) = guess_mapping(&data(), &old(vec![]), "Nilai", "").unwrap();
+        assert_eq!(mapped(&m), [(5, "IPA", "ph"), (6, "IPA", "PTS"), (7, "", "ph"), (8, "", "PTS")], "mapel kedua ditanyakan, tidak dirata-rata");
+        let above = [vec![e(); 7], vec![s("Matematika")]].concat();
+        let (m, _) = guess_mapping(&data(), &old(above), "Nilai", "").unwrap();
+        assert_eq!(mapped(&m), [(5, "IPA", "ph"), (6, "IPA", "PTS"), (7, "Matematika", "ph"), (8, "Matematika", "PTS")]);
     }
 
     #[test]

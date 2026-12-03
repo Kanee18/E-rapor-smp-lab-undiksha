@@ -300,6 +300,10 @@ export async function render(ctx) {
     const updateSum = () => { sum.textContent = `Total bobot ${d.grading.weight_ph + d.grading.weight_pts}%, dihitung sebagai rata-rata berbobot.`; };
     updateSum();
     const second = d.grading.second_label || 'PTS';
+    // nilai yang sudah diimpor tetapi mapelnya tidak dipakai di rapor
+    const scoreKey = (t) => t.toUpperCase().replace(/[^\p{L}\p{N}]/gu, '');
+    const listed = new Set(app.data.settings.subjects.map((x) => scoreKey(x.source_key)));
+    const unlisted = app.data.score_columns.filter((c) => !listed.has(scoreKey(c)));
     const secondWeight = num(`Bobot ${second} (%)`, d.grading, 'weight_pts', updateSum);
     const secondLbl = secondWeight.querySelector('.lbl');
 
@@ -447,15 +451,16 @@ export async function render(ctx) {
         ], { addLabel: 'Tambah predikat', make: () => ({ code: '', label: '', min: 0, max: 0 }) })),
 
       set('mapel', 'Mapel',
-        'Satu baris = satu baris di bagian 3 rapor; jumlahnya bebas. "Sumber nilai" adalah judul kolom di file rekap, misalnya IPA, B. INDO, atau MAT.',
+        'Satu baris = satu baris di bagian 3 rapor; jumlahnya bebas. "Sumber nilai" adalah nama mapel itu di file Excel. Penulisannya tidak harus sama persis: B. Indo, Indonesia, dan Bahasa Indonesia dianggap sama. Boleh dikosongkan, nanti diisi otomatis dari nama di rapor.',
         h('datalist', { id: 'score-columns' }, app.data.score_columns.map((c) => h('option', { value: c }))),
         listEditor(d.subjects, [
           { key: 'name', label: 'Nama di rapor', width: '220px' },
-          { key: 'source_key', label: 'Sumber nilai', width: '140px', list: 'score-columns', placeholder: 'mis. MAT' },
+          { key: 'source_key', label: 'Sumber nilai', width: '140px', list: 'score-columns', placeholder: 'otomatis' },
           { key: 'indicator', label: 'Indikator', type: 'textarea' },
         ], { addLabel: 'Tambah mapel', make: () => ({ id: newId('m'), name: '', source_key: '', indicator: '' }) }),
-        app.data.score_columns.length
-          ? h('p', { class: 'hint', style: { marginTop: '8px' } }, `Kolom yang sudah diimpor: ${app.data.score_columns.join(', ')}.`)
+        unlisted.length
+          ? h('p', { class: 'hint', style: { marginTop: '8px' } }, 'Nilainya sudah diimpor, tetapi mapelnya belum ada di daftar ini: ', h('b', {}, unlisted.join(', ')),
+            '. Kalau ditambahkan, nilainya langsung muncul tanpa impor ulang.')
           : null),
 
       set('atl', 'ATL & Learner Profile',

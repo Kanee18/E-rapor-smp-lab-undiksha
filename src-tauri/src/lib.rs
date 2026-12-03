@@ -21,6 +21,7 @@ pub mod student_flex;
 pub mod totp;
 mod updates;
 pub mod store;
+pub mod subjects;
 pub mod templates;
 pub mod view;
 
@@ -99,6 +100,7 @@ pub fn run() {
             commands::save_class_roster,
             commands::inspect_project_sheet,
             commands::import_project_scores,
+            commands::clear_project_scores,
             commands::inspect_score_sheet,
             commands::import_scores_mapped,
             commands::save_student_list,

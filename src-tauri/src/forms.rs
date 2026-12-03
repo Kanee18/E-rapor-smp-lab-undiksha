@@ -22,7 +22,7 @@ use rust_xlsxwriter::{
     Workbook, Worksheet,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 const MARKER: &str = "eraport-form";
@@ -525,7 +525,7 @@ pub fn build_form(data: &AppData, req: &FormRequest) -> Result<(Workbook, usize)
         meta.write_string(5, 0, "projects_config").map_err(xerr)?;
         meta.write_string(5, 1, &proj_json).map_err(xerr)?;
     }
-    if let Ok(sc_json) = serde_json::to_string(&data.score_columns) {
+    if let Ok(sc_json) = serde_json::to_string(&crate::subjects::labels_with_scores(data)) {
         meta.write_string(6, 0, "score_columns").map_err(xerr)?;
         meta.write_string(6, 1, &sc_json).map_err(xerr)?;
     }
@@ -654,6 +654,7 @@ pub fn import_form(data: &mut AppData, path: &Path) -> Result<FormImportReport, 
     // Baca snapshot metadata & data siswa dari sheet tersembunyi _eraport (kalau ada).
     let mut snapshots_by_id: BTreeMap<String, Student> = BTreeMap::new();
     let mut snapshots_by_name: BTreeMap<(String, String), Student> = BTreeMap::new();
+    let mut form_columns: Vec<String> = Vec::new();
     for r in 5..meta.len() {
         match at(&meta, r, 0).as_str() {
             "projects_config" => {
@@ -679,15 +680,7 @@ pub fn import_form(data: &mut AppData, path: &Path) -> Result<FormImportReport, 
                 }
             }
             "score_columns" => {
-                if let Ok(cols) = serde_json::from_str::<Vec<String>>(&at(&meta, r, 1)) {
-                    for c in cols {
-                        if !c.trim().is_empty()
-                            && !data.score_columns.iter().any(|x| canonical_key(x) == canonical_key(&c))
-                        {
-                            data.score_columns.push(c);
-                        }
-                    }
-                }
+                form_columns = serde_json::from_str(&at(&meta, r, 1)).unwrap_or_default();
             }
             "classes_config" => {
                 if let Ok(cls_list) = serde_json::from_str::<Vec<ClassConfig>>(&at(&meta, r, 1)) {
@@ -718,6 +711,20 @@ pub fn import_form(data: &mut AppData, path: &Path) -> Result<FormImportReport, 
                 }
             }
             _ => {}
+        }
+    }
+
+    // Nilai di salinan memakai "Sumber nilai" laptop pembuat form ("Indo"); di sini sumbernya bisa ditulis
+    // lain ("B. INDO"). Kunci di salinan → kunci nilai di aplikasi ini.
+    let snapshot_keys: BTreeSet<String> =
+        snapshots_by_id.values().chain(snapshots_by_name.values()).flat_map(|s| s.scores.keys().cloned()).collect();
+    let snapshot_labels: Vec<String> =
+        snapshot_keys.iter().map(|k| form_columns.iter().find(|c| canonical_key(c) == *k).unwrap_or(k).clone()).collect();
+    let stored_labels = crate::subjects::storage_labels(data, &snapshot_labels);
+    let score_keys: BTreeMap<String, String> = snapshot_keys.into_iter().zip(stored_labels.iter().map(|l| canonical_key(l))).collect();
+    for l in stored_labels {
+        if !data.score_columns.iter().any(|c| canonical_key(c) == canonical_key(&l)) {
+            data.score_columns.push(l);
         }
     }
 
@@ -880,7 +887,7 @@ pub fn import_form(data: &mut AppData, path: &Path) -> Result<FormImportReport, 
                 student.class_name = normalize_class(&sn.class_name);
             }
             for (k, sc) in &sn.scores {
-                let cur = student.scores.entry(k.clone()).or_default();
+                let cur = student.scores.entry(score_keys.get(k).unwrap_or(k).clone()).or_default();
                 for (src_val, dst_slot) in [(sc.ph, &mut cur.ph), (sc.pts, &mut cur.pts), (sc.sas, &mut cur.sas), (sc.manual, &mut cur.manual)] {
                     if let (Some(v), None) = (src_val, *dst_slot) {
                         rep.values_set += 1;
@@ -1324,6 +1331,28 @@ mod tests {
         assert_eq!(s0.projects[0].narrative, "Very active in inquiry.");
         assert_eq!(s0.attendance, "98% (Present)");
         assert!(guru2.settings.classes.iter().any(|c| c.name == "IX-1"));
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn shared_scores_follow_the_source_written_on_this_laptop() {
+        use crate::model::ScoreEntry;
+        let bindo = |d: &mut AppData, source: &str| {
+            d.settings.subjects.iter_mut().find(|s| s.name.contains("Indonesia")).unwrap().source_key = source.into();
+        };
+        let mut guru1 = sample();
+        bindo(&mut guru1, "Bhs. Indo");
+        guru1.students[0].scores.insert("BHSINDO".into(), ScoreEntry { ph: Some(90.0), ..Default::default() });
+        let req = FormRequest { classes: vec!["IX-1".into()], include_atl: true, include_snapshot: true, ..Default::default() };
+        let path = tmp("sumber-nilai");
+        write_form(&guru1, &req, &path).unwrap();
+
+        let mut guru2 = AppData::default();
+        bindo(&mut guru2, "Indonesia");
+        import_form(&mut guru2, &path).unwrap();
+        assert_eq!(guru2.students[0].scores["INDONESIA"].ph, Some(90.0));
+        assert_eq!(guru2.students[0].scores.len(), 1);
+        assert_eq!(guru2.score_columns, ["Indonesia"]);
         let _ = std::fs::remove_file(path);
     }
 

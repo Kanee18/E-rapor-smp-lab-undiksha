@@ -100,7 +100,7 @@
     <tr><td><b>Guru yang mengisi di Excel</b></td><td>7 (Template Excel)</td></tr>
   </table>
 
-  <div class="note"><b>Video tutorial</b>Semua bagian di panduan ini juga dijelaskan dalam video <b>Tutorial-E-Raport.mp4</b>, dengan suara penjelasan. Video dan panduan memakai urutan yang sama, jadi keduanya bisa dipakai bergantian.</div>
+  <div class="note"><b>Video tutorial</b>Semua bagian di panduan ini juga dijelaskan dalam video <b>Tutorial-E-Raport.mp4</b>, dengan suara penjelasan. Video dan panduan memakai urutan yang sama, jadi keduanya bisa dipakai bergantian. Template nilai mapel di video masih susunan lama; untuk itu ikuti bagian 7 panduan ini.</div>
 
   <h2>Aturan predikat (bawaan)</h2>
   <p><span class="code ee">EE</span> Exceeding Expectations 96–100 &nbsp; <span class="code me">ME</span> Meeting Expectations 91–95 &nbsp; <span class="code ae">AE</span> Approaching Expectations 86–90 &nbsp; <span class="code be">BE</span> Below Expectations 80–85</p>
@@ -184,11 +184,11 @@
   <h2>Impor rekap nilai</h2>
   <ol>
     <li>Buka <span class="ui">Nilai mapel</span>, lalu klik <span class="ui">Impor nilai dari Excel</span> dan pilih file rekap. Supaya guru mapel mengisi dengan susunan yang pasti cocok, bagikan <span class="ui">Template Excel</span> nilai mapel (bagian 7).</li>
-    <li>Aplikasi menampilkan <b>mapel yang terbaca</b>. Semua mapel disimpan, jadi kalau nanti ada mapel baru di rapor, tidak perlu impor ulang.</li>
+    <li>Aplikasi menampilkan setiap <b>mapel di rapor dan kolom Excel yang mengisinya</b>. Penulisannya tidak harus sama persis: <i>B. Indo</i>, <i>Indonesia</i>, dan <i>Bahasa Indonesia</i> dianggap mapel yang sama. Kolom lain di file ikut disimpan, jadi kalau mapelnya nanti ditambahkan ke rapor, tidak perlu impor ulang.</li>
     <li>Centang kelas yang akan diimpor, lalu klik <span class="ui">Impor</span>.</li>
     <li>Hasilnya menunjukkan berapa siswa yang cocok. Nama yang hanya mirip, misalnya singkatan atau salah ejaan, ditandai supaya bisa dicek. Baris yang tidak cocok dengan siswa mana pun tidak dimasukkan.</li>
   </ol>
-  <figure class="small"><img src="gambar/impor-nilai.jpg" alt=""><figcaption><span class="num">1</span> mapel yang terbaca · <span class="num">2</span> kelas yang diimpor</figcaption></figure>
+  <figure class="small"><img src="gambar/impor-nilai.jpg" alt=""><figcaption><span class="num">1</span> mapel di rapor dan kolomnya di Excel · <span class="num">2</span> kelas yang diimpor</figcaption></figure>
   <div class="note"><b>Sel kosong tidak menghapus</b>Sel yang kosong di Excel tidak menghapus nilai yang sudah ada di aplikasi.</div>
 
   <h2>Tabel nilai</h2>
@@ -204,7 +204,7 @@
   <ol>
     <li>Klik <span class="ui">Impor nilai dari Excel</span> seperti biasa. Kalau susunannya bukan format rekap sekolah, jendela <b>atur kolom</b> muncul otomatis. Bisa juga dibuka lewat tautan <span class="ui">Atur kolom sendiri</span>.</li>
     <li>Periksa kolom <b>Nama siswa</b> (wajib), serta NISN, NIS, dan Kelas kalau ada.</li>
-    <li>Di <b>Kolom nilai</b>, tentukan setiap kolom masuk sebagai PH, PTS, atau nilai akhir mapel tertentu, atau <i>bukan nilai</i>. Beberapa kolom PH untuk mapel yang sama otomatis dirata-rata.</li>
+    <li>Di <b>Kolom nilai</b>, tentukan setiap kolom masuk sebagai PH, PTS, atau nilai akhir mapel tertentu, atau <i>bukan nilai</i>. Beberapa kolom PH untuk mapel yang sama otomatis dirata-rata. Kalau nama mapelnya belum ditulis di Excel, aplikasi menanyakan itu nilai mapel apa.</li>
     <li>Kalau file tidak punya kolom kelas, pilih kelasnya di bawah. Kelas juga ditebak dari judul tabel atau nama sheet.</li>
     <li>Klik <span class="ui">Periksa</span>. Aplikasi menunjukkan berapa siswa yang cocok, nilai yang baru, dan nilai lama yang akan tertimpa. Kalau sudah benar, klik <span class="ui">Terapkan</span>.</li>
   </ol>
@@ -249,7 +249,8 @@
   <figure class="small"><img src="gambar/set-mapel.jpg" alt=""><figcaption>Satu baris = satu mapel di bagian 3 rapor</figcaption></figure>
   <ul>
     <li><b>Nama di rapor</b>, misalnya "Science (IPA)".</li>
-    <li><b>Sumber nilai</b> adalah judul kolom di file rekap, misalnya IPA, B. INDO, atau MAT. Di bawah tabel tertulis kolom apa saja yang sudah diimpor.</li>
+    <li><b>Sumber nilai</b> adalah nama mapel itu di file Excel, misalnya IPA, B. INDO, atau MAT. Penulisannya <b>tidak harus sama persis</b>: kalau di sini tertulis <i>Indonesia</i> dan di Excel <i>B. INDO</i>, nilainya tetap masuk. Boleh juga dikosongkan; aplikasi mengisinya dari nama di rapor.</li>
+    <li>Kalau ada nilai yang sudah diimpor tetapi mapelnya belum ada di daftar, namanya tertulis di bawah tabel. Tambahkan mapelnya, dan nilainya langsung muncul.</li>
     <li><b>Indikator</b>: teks penjelasan yang tercetak di rapor. Klik <span class="ui">+ Tambah mapel</span> untuk menambah. Jumlah mapel bebas.</li>
   </ul>
 
@@ -346,7 +347,7 @@
   <h1 class="ch"><span class="n">6</span>Nilai proyek (fasilitator)</h1>
   <span class="who">Fasilitator proyek</span>
   <p class="lead">Fasilitator mengisi nilai satu proyek untuk satu kelas sekaligus, dalam satu tabel.</p>
-  <figure><img src="gambar/proyek-tabel.jpg" alt=""><figcaption><span class="num">1</span> pilih proyek · <span class="num">2</span> draf narasi yang kosong · <span class="num">3</span> impor dari Excel</figcaption></figure>
+  <figure><img src="gambar/proyek-tabel.jpg" alt=""><figcaption><span class="num">1</span> pilih proyek · <span class="num">2</span> draf narasi yang kosong · <span class="num">3</span> impor dari Excel · <span class="num">4</span> hapus nilai proyek</figcaption></figure>
   <ol>
     <li>Buka <span class="ui">Isi rapor</span>, pilih kelas, lalu tab <span class="ui">Nilai proyek</span>, dan pilih <b>Proyek</b>.</li>
     <li>Isi <b>Understanding Level</b> dan <b>Inquiry &amp; Research Skills</b>. Cukup ketik huruf awal: <span class="code ee">E → EE</span> <span class="code me">M → ME</span> <span class="code ae">A → AE</span> <span class="code be">B → BE</span>, atau angka 0–100. Tekan <kbd>Enter</kbd> atau <kbd>↓</kbd> untuk turun ke siswa berikutnya.</li>
@@ -363,6 +364,21 @@
     <li>Klik <span class="ui">Periksa</span>, baca ringkasannya (isian yang tertimpa dan siswa baru), lalu klik <span class="ui">Terapkan</span>.</li>
   </ol>
   <figure><img src="gambar/proyek-impor.jpg" alt=""><figcaption><span class="num">1</span> kolom yang ditebak · <span class="num">2</span> proyek tujuan</figcaption></figure>
+
+  <h2>Menghapus nilai proyek</h2>
+  <p>Salah impor, atau ingin mengisi dari awal? Nilai proyek satu kelas bisa dikosongkan sekaligus.</p>
+  <div class="two">
+    <div>
+      <ol>
+        <li>Klik <span class="ui">Hapus nilai proyek…</span> di atas tabel.</li>
+        <li>Pilih <b>proyek</b> dan <b>kelasnya</b>. Yang sedang dibuka sudah terpilih. Untuk mengosongkan semuanya, pilih <b>Semua proyek</b>.</li>
+        <li>Narasinya ikut dihapus. Kalau narasinya mau disimpan, hapus centang <b>Hapus juga narasinya</b>.</li>
+        <li>Klik <span class="ui">Hapus nilai proyek</span>. Tabelnya kosong lagi dan bisa diisi atau diimpor ulang. Nilai mapel dan ATL tidak berubah.</li>
+      </ol>
+    </div>
+    <figure class="tall"><img src="gambar/proyek-hapus.jpg" alt=""><figcaption>Pilih proyek dan kelas yang dikosongkan</figcaption></figure>
+  </div>
+  <div class="note"><b>Telanjur terhapus?</b>Aplikasi menyimpan backup otomatis tepat sebelum menghapus. Buka <span class="ui">Data &amp; arsip → Pilih file backup…</span>, lalu pilih file <b>sebelum-hapus-nilai-proyek</b> yang terbaru.</div>
 </section>
 
 <!-- ================================================================== 7 -->
@@ -375,7 +391,7 @@
   <table class="t">
     <tr><th style="width:24%">File</th><th>Kolom</th><th style="width:30%">Dimasukkan lewat</th></tr>
     <tr><td><b>Template 1 - Data Siswa</b></td><td>No · Nama Siswa · NIS · NISN · Kelas · <b>L/P</b></td><td>Data siswa → Impor dari Excel</td></tr>
-    <tr><td><b>Template 2 - Nilai Mapel</b></td><td>Kotak kuning <b>Mata pelajaran</b>, lalu No · Nama Siswa · NIS · NISN · Kelas · <b>PH · PTS</b></td><td>Nilai mapel → Impor nilai dari Excel</td></tr>
+    <tr><td><b>Template 2 - Nilai Mapel</b></td><td>No · Nama Siswa · NIS · NISN · Kelas, lalu untuk setiap mapel: kotak kuning <b>nama mapel</b> di atas kolom <b>PH · PTS / SAS</b></td><td>Nilai mapel → Impor nilai dari Excel</td></tr>
     <tr><td><b>Template 3 - Nilai Proyek</b></td><td>Kotak kuning <b>Proyek</b>, lalu No · Nama Siswa · NIS · NISN · Kelas · <b>Understanding Level · Inquiry &amp; Research Skills · Teacher Narrative Feedback</b></td><td>Isi rapor → Nilai proyek → Impor nilai proyek dari Excel</td></tr>
     <tr><td><b>Template 4 - Absensi</b></td><td>No · Nama Siswa · NIS · NISN · Kelas · <b>Sakit · Izin · Alpa</b></td><td>Isi rapor → Impor absensi Excel</td></tr>
   </table>
@@ -386,27 +402,29 @@
     <li><b>File siap bagi:</b> keempat template kosong ada di folder <b>template-excel</b> (bersama aplikasi). Bagikan lewat WhatsApp, flashdisk, atau Google Drive.</li>
     <li><b>Dari aplikasi:</b> klik <span class="ui">Template Excel</span> di halaman <b>Data siswa</b>, <b>Nilai mapel</b>, atau tab <b>Nilai proyek</b>. Pilih jenisnya, lalu klik <span class="ui">Simpan template…</span>.</li>
     <li>Dari aplikasi, centang <b>Cantumkan daftar siswa dari aplikasi</b> supaya nama, NIS, NISN, dan kelas sudah terisi. Guru tinggal mengisi nilai dan tidak ada salah ketik nama. Susunan kolomnya tetap sama dengan template kosong.</li>
+    <li>Untuk nilai mapel, <b>mapel yang dicentang</b> langsung tertulis di kotak kuning, ditambah dua kotak kosong. Hapus centangnya kalau guru mau menulis sendiri.</li>
   </ul>
-  <figure class="small"><img src="gambar/tpl-tombol.jpg" alt=""><figcaption>Tombol Template Excel (contoh di halaman Nilai mapel)</figcaption></figure>
-  <figure><img src="gambar/tpl-nilai.jpg" alt=""><figcaption><span class="num">1</span> jenis template · <span class="num">2</span> cantumkan daftar siswa · <span class="num">3</span> Simpan template</figcaption></figure>
+  <figure class="small"><img src="gambar/tpl-tombol.jpg" alt="" style="max-width: 62%"><figcaption>Tombol Template Excel (contoh di halaman Nilai mapel)</figcaption></figure>
+  <figure><img src="gambar/tpl-nilai.jpg" alt=""><figcaption><span class="num">1</span> jenis template · <span class="num">2</span> mapel di kotak kuning · <span class="num">3</span> cantumkan daftar siswa · <span class="num">4</span> Simpan template</figcaption></figure>
 
   <h2>Cara mengisi (untuk guru)</h2>
   <ol>
-    <li><b>Nilai mapel:</b> satu file untuk <b>satu mata pelajaran</b>. Tulis nama mapel di kotak kuning (baris 2), misalnya <i>IPA</i>, <i>Matematika</i>, atau <i>Bahasa Inggris</i>. Satu file boleh berisi beberapa kelas.</li>
+    <li><b>Nilai mapel:</b> tulis nama mapel di <b>kotak kuning</b>, misalnya <i>IPA</i> atau <i>Bahasa Inggris</i>, lalu isi nilai PH dan PTS / SAS tepat di bawahnya. Memegang lebih dari satu mapel? Lanjut ke kotak kuning di sebelah kanannya. Template kosong punya 12 kotak; yang tidak dipakai dibiarkan saja. Satu file boleh berisi beberapa kelas.</li>
     <li><b>Nilai proyek:</b> satu file untuk <b>satu proyek</b>. Tulis nama atau tema proyek di kotak kuning, misalnya <i>Project 1</i> atau <i>Who We Are</i>.</li>
-    <li>Isi data mulai <b>baris 6</b>, satu baris untuk satu siswa. Baris 1–5 (judul) jangan diubah.</li>
+    <li>Isi data tepat di bawah judul kolom, yaitu mulai <b>baris 6</b> (untuk nilai mapel <b>baris 7</b>). Satu baris untuk satu siswa. Di bagian judul, yang diisi hanya kotak kuning.</li>
     <li>Kelas ditulis dengan pola yang sama, misalnya I-A, VII-1, X-B.</li>
     <li>Nilai mapel: angka 0–100 (boleh desimal). Nilai proyek: EE/ME/AE/BE, huruf awalnya (E, M, A, B), atau angka. Absensi: jumlah hari (angka bulat).</li>
     <li>Jangan menggabungkan sel dan jangan menyisipkan kolom baru. Nilai akhir, predikat, dan persentase kehadiran dihitung aplikasi, jadi tidak perlu rumus di Excel.</li>
   </ol>
+  <figure><img src="gambar/tpl-nilai-isi.jpg" alt=""><figcaption>Template 2 - Nilai Mapel yang sudah diisi: <span class="num">1</span> nama mapel di kotak kuning · <span class="num">2</span> nilainya tepat di bawah · <span class="num">3</span> mapel berikutnya</figcaption></figure>
   <figure class="small"><img src="gambar/tpl-siswa.jpg" alt=""><figcaption>Template 1 - Data Siswa</figcaption></figure>
   <figure class="small"><img src="gambar/tpl-proyek.jpg" alt=""><figcaption>Template 3 - Nilai Proyek: nama proyek di kotak kuning</figcaption></figure>
   <figure class="small"><img src="gambar/tpl-absensi.jpg" alt=""><figcaption>Template 4 - Absensi: jumlah hari sakit, izin, dan alpa</figcaption></figure>
 
   <h2>Memasukkan template yang sudah diisi (untuk operator)</h2>
-  <p>Pakai tombol impor yang biasa. Aplikasi langsung mengenali kolomnya dan nama mapel atau proyek di kotak kuning. Nama mapel dalam bahasa Indonesia juga dikenali, misalnya "Matematika" untuk mapel Mathematics. Periksa pratinjaunya, klik <span class="ui">Periksa</span>, lalu <span class="ui">Terapkan</span>.</p>
-  <figure><img src="gambar/tpl-impor.jpg" alt=""><figcaption>Template nilai mapel yang diisi guru: kolom identitas langsung terbaca</figcaption></figure>
-  <p>Sel yang dibiarkan kosong <b>tidak menghapus</b> isian yang sudah ada di aplikasi.</p>
+  <p>Pakai tombol impor yang biasa. Aplikasi langsung mengenali kolomnya dan nama mapel atau proyek di kotak kuning. Nama mapel boleh ditulis dengan cara lain, misalnya "Matematika" untuk mapel Mathematics, atau "Indo" untuk Bahasa Indonesia. Periksa pratinjaunya, klik <span class="ui">Periksa</span>, lalu <span class="ui">Terapkan</span>.</p>
+  <figure><img src="gambar/tpl-impor.jpg" alt="" style="max-height: 82mm"><figcaption>Template nilai mapel yang diisi guru: <span class="num">1</span> mapel di kotak kuning dikenali · <span class="num">2</span> pratinjau nilainya</figcaption></figure>
+  <p>Sel yang dibiarkan kosong <b>tidak menghapus</b> isian yang sudah ada di aplikasi. Kalau guru lupa menulis nama mapel, aplikasi menanyakan itu nilai mapel apa. Template nilai mapel yang lama (satu file satu mapel) masih bisa diimpor.</p>
   <div class="note"><b>Template atau form Excel?</b>Template dipakai untuk mengumpulkan <b>satu jenis</b> data (nilai mapel, nilai proyek, absensi, atau daftar siswa). <span class="ui">Buat form Excel</span> (di bawah) dipakai kalau wali kelas atau fasilitator ingin mengisi <b>semua isian rapor</b> (ATL, proyek, kehadiran) di Excel lalu mengirimkannya kembali.</div>
 
   <h2>Tombol Excel di halaman Isi rapor</h2>
@@ -575,8 +593,12 @@
   <p>Periksa <b>jenjang</b> di kiri atas (SD/SMP/SMA), karena data setiap jenjang terpisah. Kalau kelas masuk ke jenjang yang salah, pakai <span class="ui">Data siswa → Kelola kelas → Pindahkan ke jenjang lain</span>.</p>
   <h3>Saat impor nilai ada nama yang "tidak dimasukkan".</h3>
   <p>Nama di file berbeda terlalu jauh dengan nama di Data siswa, atau siswanya belum ada. Samakan namanya (atau tambahkan siswanya) di Data siswa, lalu impor ulang. Nilai yang sudah masuk tidak hilang.</p>
+  <h3>Guru menulis nama mapel berbeda-beda, misalnya "B. Indo", "Indo", atau "Indonesia". Apakah terbaca?</h3>
+  <p>Ya. Semuanya dianggap Bahasa Indonesia, baik di file Excel maupun di <span class="ui">Pengaturan → Mapel → Sumber nilai</span>. Saat impor, aplikasi menunjukkan setiap mapel diisi dari kolom mana, jadi bisa dicek dulu.</p>
   <h3>File Excel dari guru tidak terbaca atau kolomnya keliru.</h3>
   <p>Saat impor, pilih <span class="ui">Atur kolom sendiri</span> untuk menentukan kolomnya. Untuk pengisian berikutnya, bagikan <span class="ui">Template Excel</span> (bagian 7) supaya susunannya langsung cocok.</p>
+  <h3>Salah impor nilai. Bagaimana mengosongkannya lagi?</h3>
+  <p>Nilai proyek: klik <span class="ui">Hapus nilai proyek…</span> (bagian 6). Nilai mapel: impor file yang benar, karena nilai lama akan tertimpa; atau klik <span class="ui">Kosongkan nilai PTS…</span> di halaman Nilai mapel untuk mengosongkan nilai PTS di kelas yang dipilih. Kedua tombol membuat backup dulu.</p>
   <h3>Ada nilai akhir di bawah 80.</h3>
   <p>Untuk sementara nilai itu dicetak BE dan muncul di <b>Ringkasan → Perlu dicek</b>. Periksa nilainya di Nilai mapel. Kolom Akhir boleh diisi manual kalau ada keputusan sekolah.</p>
   <h3>Rapor masih punya "catatan" di halaman Cetak.</h3>

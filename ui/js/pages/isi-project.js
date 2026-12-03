@@ -1,7 +1,8 @@
 // Isi rapor → tampilan "Nilai proyek": satu proyek, satu kelas, seperti lembar Excel.
 // Kolom: Understanding Level, Inquiry & Research Skills, Teacher Narrative Feedback.
 // Bisa diisi langsung, ditempel dari Excel (Ctrl+V), atau diimpor dari file Excel guru.
-import { h, autoGrow, button, expandGradeCode, link, localGrade, searchBox, shortcut, stamp, toast } from '../dom.js';
+import { api } from '../api.js';
+import { h, autoGrow, button, errorText, expandGradeCode, link, localGrade, openModal, searchBox, shortcut, stamp, toast } from '../dom.js';
 import { importProjectWizard } from '../project-import.js';
 import { templateModal } from '../template-modal.js';
 
@@ -32,13 +33,12 @@ export function renderProjectMode(env) {
   const statLine = h('span', { class: 'small muted' });
 
   const projectSelect = h('select', {
-    'aria-label': 'Proyek', style: { width: 'auto', maxWidth: '360px' },
+    'aria-label': 'Proyek',
     onchange: async (e) => { await flush(); pid = e.target.value; app.isiProject = pid; drawRows(); },
   }, settings.projects.map((p) => h('option', { value: p.id, selected: p.id === pid }, projectLabel(p))));
 
   const legend = h('div', { class: 'legend' },
-    ...[...g.bands].sort((a, b) => b.min - a.min).map((b) => h('span', {}, stamp({ status: 'ok', code: b.code }, ranks), `≥ ${b.min}`)),
-    h('span', { class: 'muted' }, '· ketik E/M/A/B atau angka 0–100'));
+    [...g.bands].sort((a, b) => b.min - a.min).map((b) => h('span', {}, stamp({ status: 'ok', code: b.code }, ranks), `≥ ${b.min}`)));
 
   const membersLabel = h('label', { class: 'check small', title: 'Sembunyikan siswa yang belum punya proyek ini' },
     h('input', { type: 'checkbox', checked: onlyMembers, onchange: (e) => { onlyMembers = e.target.checked; app.isiProjectOnlyMembers = onlyMembers; applyFilter(); } }),
@@ -46,8 +46,12 @@ export function renderProjectMode(env) {
 
   const row = (...kids) => h('div', { style: { display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' } }, ...kids);
   const subbar = h('div', { class: 'table-subbar' },
-    row(h('span', { style: { fontWeight: 600 } }, 'Proyek'), projectSelect, statLine),
-    row(saveState,
+    h('div', { class: 'proj-pick' }, h('span', { style: { fontWeight: 600 } }, 'Proyek'), projectSelect, statLine),
+    row(
+      button('Hapus nilai proyek…', { kind: 'sm quiet', onClick: async () => {
+        await flush();
+        clearProjectModal(app, { projectId: pid, cls, projectLabel, done: async () => { app.isiProject = pid; await app.reload(); rerender(); } });
+      } }),
       button('Template Excel', { kind: 'sm quiet', onClick: () => templateModal(app, { kind: 'projects', projectId: pid, classes: [cls] }) }),
       button('Impor nilai proyek dari Excel…', { kind: 'sm primary', onClick: async () => {
         await flush();
@@ -55,7 +59,7 @@ export function renderProjectMode(env) {
       } })));
   const sub2 = h('div', { class: 'table-subbar proj-sub2' },
     legend,
-    row(membersLabel,
+    row(saveState, membersLabel,
       button('Draf narasi kosong…', { kind: 'sm', onClick: () => draftEmpty() }),
       searchBox('Cari siswa', (q) => { query = q; applyFilter(); })));
 
@@ -159,7 +163,7 @@ export function renderProjectMode(env) {
   function drawStats() {
     const members = rows.filter((r) => r.member());
     const graded = members.filter((r) => localGrade(r.entry.understanding, g).code && localGrade(r.entry.inquiry, g).code);
-    statLine.textContent = `${members.length} dari ${rows.length} siswa ${cls} ikut · ${graded.length} sudah dinilai`;
+    statLine.textContent = `${members.length} dari ${rows.length} siswa ikut · ${graded.length} sudah dinilai`;
   }
 
   function applyFilter() {
@@ -265,8 +269,46 @@ export function renderProjectMode(env) {
   });
 
   const hint = h('p', { class: 'small muted', style: { margin: '-8px 0 0' } },
-    `Tip: blok kolom nilai di Excel (boleh beserta kolom nama di depannya) lalu ${shortcut('V')} di sel pertama. `,
+    `Tip: ketik E/M/A/B atau angka 0–100. Bisa juga blok kolom nilai di Excel (boleh beserta kolom nama) lalu ${shortcut('V')} di sel pertama. `,
     link('Atur indikator & proyek di Pengaturan', () => app.go('pengaturan')), '.');
   content.append(subbar, sub2, sheet, hint);
   return sheet;
+}
+
+/** Hapus nilai proyek supaya tabelnya kosong lagi, mis. setelah salah impor. */
+function clearProjectModal(app, { projectId, cls, projectLabel, done }) {
+  const ALL = '*';
+  const classes = app.classes();
+  const chosen = new Set([cls]);
+  let project = projectId;
+  let narratives = true;
+  openModal({
+    title: 'Hapus nilai proyek',
+    body: h('div', { class: 'stack' },
+      h('p', { style: { margin: 0 } }, 'Nilai Understanding Level dan Inquiry & Research Skills di kelas yang dipilih dihapus, jadi tabelnya kosong lagi dan bisa diisi atau diimpor ulang. Nilai mapel dan ATL tidak berubah.'),
+      h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Proyek'),
+        h('select', { onchange: (e) => { project = e.target.value; } },
+          app.data.settings.projects.map((p) => h('option', { value: p.id, selected: p.id === projectId }, projectLabel(p))),
+          h('option', { value: ALL }, 'Semua proyek'))),
+      h('div', {}, h('div', { class: 'eyebrow', style: { marginBottom: '8px' } }, 'Kelas'),
+        h('div', { class: 'grid-3' }, classes.map((c) => h('label', { class: 'check' },
+          h('input', { type: 'checkbox', checked: chosen.has(c), onchange: (e) => (e.target.checked ? chosen.add(c) : chosen.delete(c)) }), c)))),
+      h('label', { class: 'check' },
+        h('input', { type: 'checkbox', checked: true, onchange: (e) => { narratives = e.target.checked; } }),
+        'Hapus juga narasinya (Teacher Narrative Feedback)'),
+      h('p', { class: 'hint', style: { margin: 0 } }, 'Sebelumnya data dibackup otomatis (Data & arsip → Pulihkan data).')),
+    actions: [
+      { label: 'Batal', kind: 'quiet', onClick: (c) => c() },
+      { label: 'Hapus nilai proyek', kind: 'danger solid', onClick: async (close) => {
+        if (!chosen.size) { toast('Pilih minimal satu kelas', 'error'); return; }
+        try {
+          const rep = await api.clearProjectScores(project === ALL ? null : project, classes.filter((c) => chosen.has(c)), narratives);
+          close();
+          if (!rep.students) { toast('Tidak ada nilai proyek di kelas yang dipilih', 'ok', 6000); return; }
+          toast(`Nilai proyek dihapus: ${rep.values} nilai${rep.narratives ? ` dan ${rep.narratives} narasi` : ''} (${rep.students} siswa)`, 'ok', 6000);
+          done();
+        } catch (e) { toast(errorText(e), 'error', 6000); }
+      } },
+    ],
+  });
 }

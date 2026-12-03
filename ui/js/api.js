@@ -43,6 +43,9 @@ export const api = {
   inspectProjectSheet: (path, sheet, mapping = null) => invoke('inspect_project_sheet', { path, sheet, mapping }),
   importProjectScores: (path, sheet, mapping, projectId, classes, apply) =>
     invoke('import_project_scores', { path, sheet, mapping, project_id: projectId, classes, apply }),
+  /** Hapus nilai proyek di kelas yang dipilih; `projectId` null = semua proyek. */
+  clearProjectScores: (projectId, classes, narratives) =>
+    invoke('clear_project_scores', { project_id: projectId, classes, narratives }),
   importAttendance: (path, sheet, classes, effectiveDays, emptyAsZero) =>
     invoke('import_attendance', { path, sheet, classes, effective_days: effectiveDays, empty_as_zero: emptyAsZero }),
 
