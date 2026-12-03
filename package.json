@@ -1,7 +1,7 @@
 {
   "name": "e-raport",
   "private": true,
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "E-Raport National Plus Class — rekap nilai ke rapor",
   "scripts": {
     "dev": "tauri dev",
