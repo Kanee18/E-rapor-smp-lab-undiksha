@@ -19,6 +19,9 @@ pub struct AppData {
     /// Judul kolom nilai yang pernah diimpor (mis. "IPA", "B. INDO"),
     /// dipakai sebagai pilihan "sumber nilai" di Pengaturan.
     pub score_columns: Vec<String>,
+    /// Wali kelas dari pengaturan guru lain, untuk kelas yang belum ada siswanya di sini. Pindah ke
+    /// `settings.classes` begitu kelasnya ada (`importer::ensure_class_configs`).
+    pub homerooms: Vec<ClassConfig>,
     pub meta: DataMeta,
 }
 
@@ -29,6 +32,7 @@ impl Default for AppData {
             settings: Settings::default(),
             students: Vec::new(),
             score_columns: Vec::new(),
+            homerooms: Vec::new(),
             meta: DataMeta::default(),
         }
     }
@@ -348,7 +352,7 @@ fn band(code: &str, label: &str, min: f64, max: f64) -> Band {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 #[serde(default)]
 pub struct SubjectConfig {
     pub id: String,
@@ -360,7 +364,7 @@ pub struct SubjectConfig {
     pub indicator: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 #[serde(default)]
 pub struct AtlConfig {
     pub id: String,
@@ -381,7 +385,7 @@ impl AtlConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 #[serde(default)]
 pub struct ProjectConfig {
     pub id: String,
@@ -396,7 +400,7 @@ pub struct ProjectConfig {
     pub facilitators: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 #[serde(default)]
 pub struct ClassConfig {
     pub name: String,
@@ -484,6 +488,7 @@ pub fn migrate(data: &mut AppData) {
         }
     }
     data.version = DATA_VERSION;
+    data.students.iter_mut().for_each(clear_stray_attendance);
     // "Sumber nilai" yang kosong diisi, dan nilai yang tersimpan dengan tulisan lain untuk mapel yang
     // sama ("B. INDO" ↔ "Indo") disatukan ke mapelnya.
     crate::subjects::fill_sources(&mut data.settings.subjects);
@@ -671,6 +676,14 @@ pub fn format_attendance_ratio(present: f64, total: f64) -> Option<String> {
     Some(format!("{pct}% (Present)"))
 }
 
+/// Form Excel buatan versi 0.2.3 ke bawah yang diimpor tanpa pernah dibuka di Excel mengisi "0" untuk kehadiran
+/// yang belum diisi. Dikosongkan lagi supaya tidak tercetak di rapor dan siswanya ditandai belum lengkap.
+pub fn clear_stray_attendance(s: &mut Student) {
+    if s.attendance.trim() == "0" && s.attendance_s.is_none() && s.attendance_i.is_none() && s.attendance_a.is_none() {
+        s.attendance.clear();
+    }
+}
+
 /// Hitung teks kehadiran "98% (Present)" dari jumlah hari Sakit (S), Izin (I), Alpa (A)
 /// dan total hari efektif (`effective_days`). `None` kalau S/I/A semuanya belum diisi.
 pub fn format_attendance_sia(s: Option<u32>, i: Option<u32>, a: Option<u32>, effective_days: u32) -> Option<String> {
@@ -686,6 +699,15 @@ pub fn format_attendance_sia(s: Option<u32>, i: Option<u32>, a: Option<u32>, eff
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zeros_from_unopened_forms_count_as_not_filled_in() {
+        let mut d = AppData::default();
+        let student = |attendance: &str, sick: Option<u32>| Student { attendance: attendance.into(), attendance_s: sick, ..Default::default() };
+        d.students = vec![student("0", None), student("98% (Present)", None), student("0", Some(3)), student("", None)];
+        migrate(&mut d);
+        assert_eq!(d.students.iter().map(|s| s.attendance.as_str()).collect::<Vec<_>>(), ["", "98% (Present)", "0", ""]);
+    }
 
     fn data_v1(label: &str) -> AppData {
         let mut d = AppData { version: 1, ..Default::default() };

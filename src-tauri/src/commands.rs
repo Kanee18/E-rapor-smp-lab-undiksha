@@ -4,7 +4,7 @@
 //! bagian (identitas, nilai, isian rapor) supaya layar yang satu tidak
 //! menimpa data yang diubah dari layar lain.
 
-use crate::grading::{validate_grading, validate_score};
+use crate::grading::validate_score;
 use crate::importer::{
     apply_attendance, apply_scores, apply_students, ensure_class_configs, new_student_id, normalize_class,
     read_attendance, read_scores, read_students, scan_workbook, AttendanceImportReport, ScoreImportReport, SheetKind,
@@ -14,6 +14,7 @@ use crate::model::{
     canonical_key, class_sort_key, format_attendance_sia, AppData, ProjectEntry, RatingEntry, Settings,
     Student,
 };
+use crate::levels::Level;
 use crate::report;
 use crate::security::{Security, SecurityStatus};
 use crate::store::Store;
@@ -22,8 +23,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
-use tauri::{AppHandle, State};
-use tauri_plugin_dialog::DialogExt;
+use tauri::{AppHandle, Manager, State, WebviewWindow, Wry};
+use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
 
 pub struct AppState {
     store: Mutex<Store>,
@@ -93,6 +94,7 @@ pub struct DataResponse {
     level: String,
     warning: Option<String>,
     custom_template: bool,
+    settings_untouched: bool,
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -105,90 +107,113 @@ pub fn get_data(state: State<'_, AppState>) -> Result<DataResponse, String> {
         level: current_level(&state),
         warning,
         custom_template: store.custom_template_path().exists(),
+        settings_untouched: crate::sharing::untouched(&store.data.settings),
     })
-}
-
-fn slug(s: &str) -> String {
-    let base: String = s
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .flat_map(|c| c.to_lowercase())
-        .take(16)
-        .collect();
-    if base.is_empty() {
-        "item".into()
-    } else {
-        base
-    }
-}
-
-/// Isi id yang kosong dan pastikan tidak ada id kembar.
-fn fix_ids<T>(items: &mut [T], get: impl Fn(&mut T) -> (&mut String, String)) {
-    let mut seen: HashSet<String> = HashSet::new();
-    for it in items.iter_mut() {
-        let (id, name) = get(it);
-        let trimmed = id.trim().to_string();
-        let mut candidate = if trimmed.is_empty() { slug(&name) } else { trimmed };
-        let base = candidate.clone();
-        let mut n = 2;
-        while seen.contains(&candidate) {
-            candidate = format!("{base}-{n}");
-            n += 1;
-        }
-        seen.insert(candidate.clone());
-        *id = candidate;
-    }
-}
-
-fn require_names<'a>(names: impl Iterator<Item = &'a String>, what: &str) -> Result<(), String> {
-    for (i, n) in names.enumerate() {
-        if n.trim().is_empty() {
-            return Err(format!("{what} baris ke-{} belum diberi nama", i + 1));
-        }
-    }
-    Ok(())
 }
 
 #[tauri::command(rename_all = "snake_case")]
 pub fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<Settings, String> {
     let mut s = settings;
-    validate_grading(&s.grading)?;
-    for b in &mut s.grading.bands {
-        b.code = b.code.trim().to_uppercase();
-        b.label = b.label.trim().to_string();
-    }
-    require_names(s.subjects.iter().map(|x| &x.name), "Mapel")?;
-    require_names(s.atl.iter().map(|x| &x.name), "Atribut ATL")?;
-    require_names(s.projects.iter().map(|x| &x.name), "Proyek")?;
-    fix_ids(&mut s.subjects, |x| (&mut x.id, x.name.clone()));
-    fix_ids(&mut s.atl, |x| (&mut x.id, x.name.clone()));
-    fix_ids(&mut s.projects, |x| (&mut x.id, x.name.clone()));
-    crate::subjects::fill_sources(&mut s.subjects);
-    s.narrative_bank.retain(|x| !x.text.trim().is_empty());
-    for x in &mut s.narrative_bank {
-        x.text = x.text.trim().to_string();
-        x.category = x.category.trim().to_string();
-    }
-    fix_ids(&mut s.narrative_bank, |x| (&mut x.id, format!("k{}", x.category)));
-    s.info_fields = crate::model::normalize_info_fields(&s.info_fields);
-    for c in &mut s.classes {
-        c.name = normalize_class(&c.name);
-        c.homeroom_teacher = c.homeroom_teacher.trim().to_string();
-    }
-    s.classes.retain(|c| !c.name.is_empty());
-    s.classes.sort_by_key(|c| class_sort_key(&c.name));
-    s.classes.dedup_by(|a, b| a.name == b.name);
-    if s.logo.is_empty() {
-        s.logo = crate::model::default_school_logo();
-    }
-
+    crate::settings::tidy(&mut s)?;
     let mut store = lock(&state)?;
-    crate::subjects::remember_sources(&mut store.data);
-    store.data.settings = s;
-    crate::subjects::relink(&mut store.data);
-    ensure_class_configs(&mut store.data);
+    crate::settings::replace(&mut store.data, s);
     store.save()?;
     Ok(store.data.settings.clone())
+}
+
+// ---------------------------------------------------------------- berbagi pengaturan antar guru
+
+/// Dialog file yang menempel pada jendela aplikasi: selalu di depannya, dan tombol di belakangnya tidak bisa diklik.
+fn attached_dialog(window: &WebviewWindow, title: &str) -> FileDialogBuilder<Wry> {
+    window.dialog().file().set_parent(window).set_title(title)
+}
+
+/// Simpan semua Pengaturan jenjang ini ke satu file untuk guru lain (dialog "Simpan sebagai" di Desktop).
+#[tauri::command(rename_all = "snake_case")]
+pub async fn share_settings(window: WebviewWindow, state: State<'_, AppState>, signatures: bool) -> Result<Option<String>, String> {
+    let level = current_level(&state);
+    let text = crate::sharing::export(&lock(&state)?.data, &level, signatures)?;
+    let mut dialog = attached_dialog(&window, "Simpan file pengaturan untuk guru lain")
+        .set_file_name(crate::sharing::file_name(&level))
+        .add_filter("Pengaturan E-Raport", &[crate::sharing::EXTENSION]);
+    if let Ok(dir) = window.path().desktop_dir() {
+        dialog = dialog.set_directory(dir);
+    }
+    let Some(fp) = dialog.blocking_save_file() else { return Ok(None) };
+    let mut path = fp.into_path().map_err(|e| e.to_string())?;
+    // tanpa akhiran ini, file tidak muncul di dialog penerima
+    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case(crate::sharing::EXTENSION)) {
+        let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        path.set_file_name(format!("{name}.{}", crate::sharing::EXTENSION));
+    }
+    std::fs::write(&path, text).map_err(|e| format!("File tidak bisa disimpan: {e}"))?;
+    Ok(Some(path.display().to_string()))
+}
+
+/// Pilih file pengaturan dari guru lain (dialog dibuka di Downloads). Backup lengkap (.json) juga boleh.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn pick_settings_file(window: WebviewWindow, state: State<'_, AppState>) -> Result<Option<String>, String> {
+    ensure_unlocked(&state)?;
+    let mut dialog = attached_dialog(&window, "Pilih file pengaturan dari guru lain")
+        .add_filter("Pengaturan E-Raport", &[crate::sharing::EXTENSION, "json"])
+        .add_filter("Semua file", &["*"]); // akhirannya bisa berubah setelah dikirim lewat HP; isinya tetap diperiksa
+    if let Ok(dir) = window.path().download_dir() {
+        dialog = dialog.set_directory(dir);
+    }
+    match dialog.blocking_pick_file() {
+        None => Ok(None),
+        Some(fp) => fp.into_path().map(|p| Some(p.display().to_string())).map_err(|e| e.to_string()),
+    }
+}
+
+/// Jenjang tujuan file pengaturan: jenjang di file itu, atau yang sedang dibuka kalau file tidak mencatatnya.
+fn settings_level(state: &State<'_, AppState>, shared: &crate::sharing::Shared) -> Result<&'static Level, String> {
+    crate::levels::find(&shared.level)
+        .or_else(|| crate::levels::find(&current_level(state)))
+        .ok_or_else(|| "Jenjang tidak dikenal".to_string())
+}
+
+#[derive(Serialize)]
+pub struct SettingsPreview {
+    /// Jenjang tujuan. Kalau bukan yang sedang dibuka, aplikasi pindah ke jenjang ini.
+    level: String,
+    #[serde(flatten)]
+    content: crate::sharing::Preview,
+}
+
+/// Isi file pengaturan dan akibatnya di laptop ini. Tidak mengubah apa pun.
+#[tauri::command(rename_all = "snake_case")]
+pub fn inspect_settings_file(state: State<'_, AppState>, path: String) -> Result<SettingsPreview, String> {
+    let store = lock(&state)?;
+    let shared = crate::sharing::read_file(&PathBuf::from(path))?;
+    let level = settings_level(&state, &shared)?;
+    let content = if level.id == current_level(&state) {
+        crate::sharing::preview(&store.data, &shared)?
+    } else {
+        let file = crate::levels::level_dir(&state.root, level.id).join("data.json");
+        let mut data = if file.exists() { crate::store::read_data_file(&file)? } else { AppData::default() };
+        crate::model::migrate(&mut data);
+        crate::sharing::preview(&data, &shared)?
+    };
+    Ok(SettingsPreview { level: level.id.into(), content })
+}
+
+/// Pakai pengaturan dari file. Data disalin dulu ke folder backup; mengembalikan lokasi salinannya.
+#[tauri::command(rename_all = "snake_case")]
+pub fn apply_settings_file(state: State<'_, AppState>, path: String) -> Result<String, String> {
+    let mut store = lock(&state)?;
+    let shared = crate::sharing::read_file(&PathBuf::from(path))?;
+    let level = settings_level(&state, &shared)?;
+    open_level(&state, &mut store, level, false)?;
+    let mut next = store.data.clone();
+    crate::sharing::apply(&mut next, &shared)?;
+    let backup = store.copy_to_backup("sebelum-terima-pengaturan")?;
+    let previous = std::mem::replace(&mut store.data, next);
+    if let Err(e) = store.save() {
+        store.data = previous;
+        return Err(e);
+    }
+    Ok(backup.display().to_string())
 }
 
 // ---------------------------------------------------------------- siswa
@@ -1310,7 +1335,11 @@ pub fn list_levels(state: State<'_, AppState>) -> Result<Vec<LevelInfo>, String>
 pub fn switch_level(state: State<'_, AppState>, id: String, copy_settings: bool) -> Result<(), String> {
     let level = crate::levels::find(&id).ok_or("Jenjang tidak dikenal")?;
     let mut store = lock(&state)?;
-    if current_level(&state) == level.id {
+    open_level(&state, &mut store, level, copy_settings)
+}
+
+fn open_level(state: &State<'_, AppState>, store: &mut Store, level: &'static Level, copy_settings: bool) -> Result<(), String> {
+    if current_level(state) == level.id {
         return Ok(());
     }
     let dir = crate::levels::level_dir(&state.root, level.id);

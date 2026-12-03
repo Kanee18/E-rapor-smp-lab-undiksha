@@ -90,7 +90,7 @@ export function openFormBuilder(app) {
             h('p', { class: 'note ok' }, h('b', {}, 'Form tersimpan. '), `${saved.students} siswa.`),
             h('p', { class: 'small tabular' }, saved.path),
             h('p', { class: 'muted' }, req.include_snapshot
-              ? 'File ini membawa salinan data lengkap. Kirim langsung ke guru yang bersangkutan (bukan grup), lalu guru itu membuka Isi rapor → "Impor form".'
+              ? 'File ini membawa salinan data lengkap. Kirim langsung ke guru yang bersangkutan (bukan grup), bersama file pengaturannya (Pengaturan → Bagikan ke guru lain). Guru itu memakai pengaturannya dulu, baru membuka Isi rapor → "Impor form".'
               : 'Kirim file ini ke fasilitator/wali kelas. Setelah diisi dan dikirim kembali, gunakan tombol "Impor form".')));
           modal.setActions([
             { label: 'Tampilkan di folder', onClick: () => api.revealPath(saved.path).catch((e) => toast(errorText(e), 'error')) },

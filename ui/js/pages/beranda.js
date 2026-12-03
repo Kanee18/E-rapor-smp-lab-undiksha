@@ -1,6 +1,7 @@
 // Ringkasan: banner kemajuan, kartu per langkah, kartu per kelas, dan daftar yang perlu dicek.
 import { api } from '../api.js';
 import { h, button, icon, link, ring } from '../dom.js';
+import { receiveSettings } from '../share-settings.js';
 import { STEP } from '../steps.js';
 import { backupStatus, fmtTime, runExternalBackup } from './data.js';
 
@@ -85,6 +86,10 @@ export async function render({ app, content, setTitle }) {
 
   if (!total) {
     content.appendChild(h('p', { class: 'muted' }, 'Urutannya: impor ekspor Dapodik di Data siswa, lalu impor rekap nilai dari file yang sama di Nilai mapel.'));
+    if (app.settingsUntouched) {
+      content.appendChild(h('p', { class: 'note info' }, h('b', {}, 'Guru lain sudah mengisi pengaturannya? '),
+        'Minta file pengaturannya supaya mapel, ATL, dan proyek tidak perlu diisi lagi. ', link('Terima dari guru lain…', () => receiveSettings(app))));
+    }
     content.appendChild(dataSection(app));
     return;
   }

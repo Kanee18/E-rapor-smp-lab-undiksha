@@ -5,16 +5,17 @@ Aplikasi desktop (Windows) untuk merekap nilai siswa ke template rapor
 Dibuat dengan **Tauri 2** (Rust + tampilan HTML/JS biasa, tanpa framework).
 
 Satu laptop operator memegang data. Guru dan fasilitator cukup menyerahkan nilai
-dalam format Excel yang sudah biasa dipakai, atau mengisinya langsung di aplikasi.
+dalam format Excel yang sudah biasa dipakai, atau mengisinya langsung di aplikasi. Kalau beberapa guru
+memakai aplikasi di laptop masing-masing, Pengaturan cukup diisi satu guru lalu dibagikan lewat satu file.
 
 ## Panduan untuk guru
 
-- `panduan/Panduan-Lengkap-E-Raport.pdf`: panduan lengkap (39 halaman, bergambar) untuk semua fitur.
+- `panduan/Panduan-Lengkap-E-Raport.pdf`: panduan lengkap (40 halaman, bergambar) untuk semua fitur.
   Sumbernya `Panduan-Lengkap-E-Raport.html`, dengan gambar di `panduan/gambar/` (data siswa fiktif).
 - `panduan/Panduan-Guru-E-Raport.pdf`: ringkasan 2 halaman untuk dicetak dan ditempel.
 - Video tutorial `Tutorial-E-Raport.mp4` (±26 menit, bernarasi) **tidak disimpan di repo** karena ukurannya besar.
   Bagikan lewat flashdisk, Google Drive, atau YouTube (unlisted). Bagian template nilai mapel di video masih
-  memakai susunan lama.
+  memakai susunan lama, dan berbagi pengaturan belum ada di video.
 
 ## Template Excel baku untuk guru
 
@@ -117,6 +118,19 @@ dan tab Nilai proyek), opsional dengan daftar siswa sudah tercantum. Kode: `src-
      (latar kertas dihapus otomatis), tempel screenshot (Ctrl+V), atau digambar langsung.
      Disimpan sebagai PNG transparan di data aplikasi (ikut backup). Template kustom lama
      perlu disalin ulang dari desain bawaan agar memuat tanda tangan.
+   - **Berbagi pengaturan antar guru** (`src-tauri/src/sharing.rs`, `ui/js/share-settings.js`): *Bagikan ke
+     guru lain…* menyimpan semua Pengaturan satu jenjang ke satu file `.eraport` (isinya JSON); *Terima dari
+     guru lain…* menampilkan isi file dan akibatnya di laptop itu, lalu memakainya.
+     - Tidak ikut: siswa, nilai, kata sandi, dan `template-rapor.html` (HTML dari orang lain bisa menjalankan
+       skrip di atas data siswa). Gambar tanda tangan bisa tidak disertakan.
+     - Isi file menggantikan isi di laptop penerima, dengan tiga pengecualian: yang kosong di file tidak
+       menghapus teks yang sudah diketik; mapel, ATL, dan proyek yang sama disatukan, dan yang sudah dipakai
+       siswa tetap ada; "Nilai kedua" dan hari efektif tidak diganti kalau sudah dipakai di sana.
+     - Wali kelas untuk kelas yang belum ada disimpan dulu (`AppData.homerooms`) dan terisi begitu siswanya
+       diimpor.
+     - Backup (`.json`) juga bisa dipilih; yang diambil hanya pengaturannya.
+     - Memindahkan satu kelas ke laptop guru lain (form Excel + *Sertakan salinan data lengkap*): terima dulu
+       pengaturannya, baru *Impor form*.
 
 ## Aturan nilai (bisa diubah di Pengaturan)
 
@@ -238,8 +252,8 @@ Semua data ada di **`Dokumen\E-Raport\`**:
 
 - `data.json`: seluruh data (siswa, nilai, isian rapor, pengaturan), ditulis secara atomik.
 - `backup\harian-YYYY-MM-DD.json`: salinan otomatis setiap hari aplikasi dibuka (30 hari terakhir).
-  `backup\sebelum-pulih-*.json`, `sebelum-semester-baru-*.json`, `sebelum-hapus-nilai-proyek-*.json`, dan
-  `sebelum-*` lainnya: salinan sebelum data diganti atau dihapus.
+  `backup\sebelum-pulih-*.json`, `sebelum-terima-pengaturan-*.json`, `sebelum-semester-baru-*.json`,
+  `sebelum-hapus-nilai-proyek-*.json`, dan `sebelum-*` lainnya: salinan sebelum data diganti atau dihapus.
 - `arsip\<nama>.json`: data semester yang sudah diarsipkan.
 - `form\`: form Excel untuk fasilitator.
 - Backup ke flashdisk tersimpan di `<flashdisk>\E-Raport backup\`.
@@ -247,7 +261,8 @@ Semua data ada di **`Dokumen\E-Raport\`**:
 
 Untuk pindah laptop: pasang E-Raport di laptop baru, pilih jenjangnya, lalu **Data & arsip →
 Pilih file backup…** dan pilih file backup dari flashdisk (satu file per jenjang). Bisa juga
-dengan menyalin seluruh folder di atas.
+dengan menyalin seluruh folder di atas. Kalau yang dipindahkan hanya pengaturannya, pakai
+**Pengaturan → Bagikan ke guru lain…**; siswa dan nilai di laptop tujuan tidak berubah.
 
 ## Struktur kode
 
@@ -268,6 +283,8 @@ src-tauri/src/
   view.rs       hasil hitungan per siswa (dipakai layar & rapor)
   report.rs     render rapor HTML (minijinja) dari templates/report.html
   store.rs      simpan/muat data.json + backup
+  settings.rs   periksa & rapikan isian Pengaturan sebelum dipakai
+  sharing.rs    berbagi Pengaturan antar guru (file .eraport) + gabung dengan isi laptop penerima
   commands.rs   perintah yang dipanggil dari tampilan
 ui/             tampilan (HTML/CSS/JS modul, tanpa build step)
 ```

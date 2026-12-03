@@ -17,6 +17,8 @@ pub mod report;
 pub mod roster;
 pub mod score_import;
 pub mod security;
+pub mod settings;
+pub mod sharing;
 pub mod student_flex;
 pub mod totp;
 mod updates;
@@ -65,6 +67,10 @@ pub fn run() {
             updates::check_update,
             updates::install_update,
             commands::save_settings,
+            commands::share_settings,
+            commands::pick_settings_file,
+            commands::inspect_settings_file,
+            commands::apply_settings_file,
             commands::student_views,
             commands::save_student_identity,
             commands::delete_student,

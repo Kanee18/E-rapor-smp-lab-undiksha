@@ -12,8 +12,8 @@
 use crate::grading::{resolve_input, Status};
 use crate::importer::{cell_text, ensure_class_configs, new_student_id, normalize_class};
 use crate::model::{
-    canonical_key, class_sort_key, format_attendance_sia, AppData, ClassConfig, GradingConfig, ProjectConfig,
-    ProjectEntry, Student,
+    canonical_key, class_sort_key, clear_stray_attendance, format_attendance_sia, AppData, ClassConfig, GradingConfig,
+    ProjectConfig, ProjectEntry, Settings, Student,
 };
 use crate::names::normalize_name;
 use calamine::{open_workbook_auto, Data, Reader};
@@ -308,6 +308,7 @@ pub fn build_form(data: &AppData, req: &FormRequest) -> Result<(Workbook, usize)
 
     let mut sheet = Worksheet::new();
     sheet.set_name(DATA_SHEET).map_err(xerr)?;
+    sheet.set_formula_result_default(""); // bawaannya "0": kehadiran kosong terbaca 0 kalau form belum dibuka di Excel
     let heading = match &project_id {
         Some(pid) if !is_all_projects(pid) => format!("Form isian rapor — {}", project_label(data, pid).unwrap_or_default()),
         _ => "Form isian rapor".to_string(),
@@ -615,6 +616,9 @@ fn normalize_grade(raw: &str, grading: &GradingConfig) -> String {
     }
 }
 
+const RECEIVE_FIRST: &str =
+    "Kalau form ini dari guru lain, terima dulu pengaturannya (Pengaturan → Terima dari guru lain), lalu impor form ini lagi.";
+
 /// Baca form yang sudah diisi dan masukkan ke `data`.
 /// Untuk pratinjau, panggil dengan salinan data lalu buang hasilnya.
 pub fn import_form(data: &mut AppData, path: &Path) -> Result<FormImportReport, String> {
@@ -659,8 +663,15 @@ pub fn import_form(data: &mut AppData, path: &Path) -> Result<FormImportReport, 
         match at(&meta, r, 0).as_str() {
             "projects_config" => {
                 if let Ok(projs) = serde_json::from_str::<Vec<ProjectConfig>>(&at(&meta, r, 1)) {
+                    let samples = Settings::default().projects;
+                    let used: BTreeSet<String> = data.students.iter().flat_map(|s| &s.projects).map(|e| e.project_id.clone()).collect();
                     for p in projs {
                         if let Some(existing) = data.settings.projects.iter_mut().find(|x| x.id == p.id) {
+                            // contoh bawaan yang belum diubah dan belum dipakai siswa = belum diisi
+                            if samples.contains(existing) && !used.contains(&p.id) {
+                                *existing = p;
+                                continue;
+                            }
                             if existing.theme.trim().is_empty() && !p.theme.trim().is_empty() {
                                 existing.theme = p.theme;
                             }
@@ -700,7 +711,8 @@ pub fn import_form(data: &mut AppData, path: &Path) -> Result<FormImportReport, 
                 }
             }
             "student" => {
-                if let Ok(st_snap) = serde_json::from_str::<Student>(&at(&meta, r, 2)) {
+                if let Ok(mut st_snap) = serde_json::from_str::<Student>(&at(&meta, r, 2)) {
+                    clear_stray_attendance(&mut st_snap);
                     if !st_snap.id.is_empty() {
                         snapshots_by_id.insert(st_snap.id.clone(), st_snap.clone());
                     }
@@ -748,23 +760,27 @@ pub fn import_form(data: &mut AppData, path: &Path) -> Result<FormImportReport, 
         Some(pid) => {
             rep.project = project_label(data, pid);
             if rep.project.is_none() {
-                rep.notes.push("Proyek di form ini sudah tidak ada di Pengaturan; kolom proyek dilewati.".into());
+                rep.notes.push(format!("Proyek di form ini tidak ada di Pengaturan laptop ini, jadi kolom proyeknya dilewati. {RECEIVE_FIRST}"));
             }
             rep.project.is_some()
         }
         None => false,
     };
-    for (c, k) in keys.iter().enumerate() {
-        if let Some(Key::Atl(aid)) = k {
-            if !data.settings.atl.iter().any(|a| &a.id == aid) {
-                let label = at(&sheet, header_row, c);
-                rep.notes.push(format!("Atribut ATL \"{label}\" sudah tidak ada di Pengaturan; kolomnya dilewati."));
-            }
-        }
-    }
 
     let grading = data.settings.grading.clone();
     let atl_names: Vec<(String, String)> = data.settings.atl.iter().map(|a| (a.id.clone(), a.name.clone())).collect();
+    let known_atl = |id: &String| atl_names.iter().any(|(known, _)| known == id);
+    let missing_atl: Vec<String> = keys
+        .iter()
+        .enumerate()
+        .filter(|(_, k)| matches!(k, Some(Key::Atl(id)) if !known_atl(id)))
+        .map(|(c, _)| format!("\"{}\"", at(&sheet, header_row, c)))
+        .collect();
+    let in_copy = |s: &Student| s.atl.iter().any(|(id, e)| !e.grade.trim().is_empty() && !known_atl(id));
+    if !missing_atl.is_empty() || snapshots_by_id.values().chain(snapshots_by_name.values()).any(in_copy) {
+        let names = if missing_atl.is_empty() { "Sebagian atribut ATL".into() } else { format!("Atribut ATL {}", missing_atl.join(", ")) };
+        rep.notes.push(format!("{names} tidak ada di Pengaturan laptop ini, jadi isiannya dilewati. {RECEIVE_FIRST}"));
+    }
 
     for r in header_row + 1..sheet.len() {
         let id = at(&sheet, r, id_col);
@@ -1150,7 +1166,8 @@ pub fn import_form(data: &mut AppData, path: &Path) -> Result<FormImportReport, 
                         _ => set_text(&mut rep, label, &mut entry.narrative, raw.trim().to_string(), false),
                     }
                 }
-                Key::Attendance if !sia_handled && !raw.trim().starts_with('=') => {
+                // "0" = rumus S/I/A yang belum pernah dihitung Excel (form buatan versi 0.2.3 ke bawah)
+                Key::Attendance if !sia_handled && !raw.trim().starts_with('=') && (s_col.is_none() || raw.trim() != "0") => {
                     set_text(&mut rep, "Kehadiran", &mut student.attendance, raw.trim().to_string(), false);
                 }
                 _ => {}
@@ -1382,6 +1399,34 @@ mod tests {
         }
         let err = import_form(&mut sample(), &p).unwrap_err();
         assert!(err.contains("bukan form"), "{err}");
+    }
+
+    #[test]
+    fn attendance_stays_empty_when_the_form_was_never_opened_in_excel() {
+        // Form dikirim ke guru lain dan langsung diimpor: rumus kehadirannya belum pernah dihitung Excel.
+        let mut first = sample();
+        first.students.iter_mut().for_each(|s| s.attendance.clear());
+        let second = first.clone();
+        let req = FormRequest { classes: vec!["IX-1".into()], include_attendance: true, ..Default::default() };
+        let path = tmp("hadir-kosong");
+        let import = |from: &AppData| {
+            write_form(from, &req, &path).unwrap();
+            let mut d = second.clone();
+            let rep = import_form(&mut d, &path).unwrap();
+            let _ = std::fs::remove_file(&path);
+            (rep.changed, d.students.iter().map(|s| s.attendance.clone()).collect::<String>())
+        };
+        assert_eq!(import(&first), (0, String::new()));
+        // "0" di salinan data lengkap dari laptop yang masih memakai versi lama
+        first.students.iter_mut().for_each(|s| s.attendance = "0".into());
+        let copy = FormRequest { classes: vec!["IX-1".into()], include_atl: true, include_snapshot: true, ..Default::default() };
+        write_form(&first, &copy, &path).unwrap();
+        let mut d = second.clone();
+        import_form(&mut d, &path).unwrap();
+        assert!(d.students.iter().all(|s| s.attendance.is_empty()));
+        // form buatan versi lama: rumus yang belum dihitung terbaca "0"
+        first.students.iter_mut().for_each(|s| s.attendance = "0".into());
+        assert_eq!(import(&first), (0, String::new()));
     }
 
     #[test]

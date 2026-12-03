@@ -82,6 +82,9 @@ pub struct NewTermOptions {
 
 pub fn read_data_file(path: &Path) -> Result<AppData, String> {
     let text = fs::read_to_string(path).map_err(|e| format!("File tidak bisa dibaca: {e}"))?;
+    if crate::sharing::is_settings_file(&text) {
+        return Err("Ini file pengaturan dari guru lain, bukan backup. Bukanya lewat Pengaturan → Terima dari guru lain.".into());
+    }
     serde_json::from_str::<AppData>(&text).map_err(|_| "File ini bukan backup E-Raport (isinya tidak dikenali)".to_string())
 }
 
@@ -290,6 +293,7 @@ impl Store {
         } else {
             d.students.clear();
             d.settings.classes.clear();
+            d.homerooms.clear();
         }
         d.score_columns.clear();
         self.save()?;
@@ -435,11 +439,12 @@ mod tests {
         assert!(store.data.meta.archive_label.is_none());
 
         // tahun ajaran baru: siswa dikosongkan; nama arsip kembar tidak menimpa
+        store.data.homerooms.push(crate::model::ClassConfig { name: "IX-2".into(), homeroom_teacher: "Wali lama".into(), ..Default::default() });
         let info2 = store
             .start_new_term(&NewTermOptions { archive_label: "2026/2027 Term 1".into(), keep_students: false, ..Default::default() })
             .unwrap();
         assert_ne!(info2.path, info.path);
-        assert!(store.data.students.is_empty() && store.data.settings.classes.is_empty());
+        assert!(store.data.students.is_empty() && store.data.settings.classes.is_empty() && store.data.homerooms.is_empty());
         assert_eq!(store.list_archives().len(), 2);
         let _ = fs::remove_dir_all(dir);
     }

@@ -34,6 +34,15 @@ pub fn normalize_name(s: &str) -> String {
     mapped.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Orang yang sama walau gelarnya ditulis berbeda ("Drs. Nyoman Suarta, M.Pd." = "Nyoman Suarta").
+pub fn same_person(a: &str, b: &str) -> bool {
+    fn bare(name: &str) -> String {
+        let n = normalize_name(name.split(',').next().unwrap_or_default());
+        n.split(' ').skip_while(|w| matches!(*w, "DR" | "DRS" | "DRA" | "PROF" | "IR" | "H" | "HJ")).collect::<Vec<_>>().join(" ")
+    }
+    bare(a) == bare(b)
+}
+
 pub fn levenshtein(a: &str, b: &str) -> usize {
     let a: Vec<char> = a.chars().collect();
     let b: Vec<char> = b.chars().collect();

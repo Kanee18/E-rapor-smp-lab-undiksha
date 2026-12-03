@@ -67,7 +67,9 @@ export async function render(ctx) {
           const path = await api.pickBackupFile();
           if (path) confirmRestore(app, path, rerender);
         } catch (e) { toast(errorText(e), 'error'); }
-      } })),
+      } }),
+      h('p', { class: 'hint', style: { marginTop: '10px' } }, 'Hanya perlu pengaturan dari guru lain, tanpa mengganti siswa di laptop ini? Pakai ',
+        link('Pengaturan', () => app.go('pengaturan')), ' → Terima dari guru lain.')),
 
     versionSection(app, section),
 

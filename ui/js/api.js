@@ -13,6 +13,11 @@ export const api = {
   switchLevel: (id, copySettings) => invoke('switch_level', { id, copy_settings: copySettings }),
   moveClassesToLevel: (classes, target) => invoke('move_classes_to_level', { classes, target }),
   saveSettings: (settings) => invoke('save_settings', { settings }),
+  /** Semua Pengaturan jenjang ini → satu file untuk guru lain; null kalau dibatalkan. */
+  shareSettings: (signatures) => invoke('share_settings', { signatures }),
+  pickSettingsFile: () => invoke('pick_settings_file'),
+  inspectSettingsFile: (path) => invoke('inspect_settings_file', { path }),
+  applySettingsFile: (path) => invoke('apply_settings_file', { path }),
 
   studentViews: (className = null) => invoke('student_views', { class_name: className }),
   saveStudentIdentity: (student) => invoke('save_student_identity', { student }),

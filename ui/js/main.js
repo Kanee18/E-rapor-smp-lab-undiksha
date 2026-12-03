@@ -31,6 +31,8 @@ export const app = {
   data: null,
   dataDir: '',
   customTemplate: false,
+  /** Mapel, ATL, dan proyek masih bawaan aplikasi. */
+  settingsUntouched: false,
   /** Kelas yang sedang dipilih; dipakai bersama oleh semua halaman. */
   selectedClass: null,
   selectedStudentId: null,
@@ -44,6 +46,7 @@ export const app = {
     this.data = r.data;
     this.dataDir = r.data_dir;
     this.customTemplate = r.custom_template;
+    this.settingsUntouched = r.settings_untouched;
     this.level = r.level || 'SMP';
     this.levels = await api.listLevels().catch(() => []);
     if (r.warning) {
@@ -75,6 +78,16 @@ export const app = {
 
   go(pageId) {
     location.hash = pageId;
+  },
+
+  /** Muat ulang semua data lalu buka `pageId`: sesudah pindah jenjang atau menerima pengaturan. */
+  async reopen(pageId) {
+    leaveHandler = null;
+    currentId = null;
+    this.selectedClass = null;
+    this.selectedStudentId = null;
+    await this.reload();
+    if ((location.hash.slice(1) || 'beranda') === pageId) route(); else location.hash = pageId;
   },
 
   /** Status kunci aplikasi terakhir: { enabled, locked, auto_lock_minutes, problem }. */
@@ -162,13 +175,8 @@ async function switchLevel(target) {
     toast(errorText(e), 'error');
     return;
   }
-  leaveHandler = null;
-  currentId = null;
-  app.selectedClass = null;
-  app.selectedStudentId = null;
-  await app.reload();
+  await app.reopen('beranda');
   toast(`Sekarang membuka data ${app.levels.find((l) => l.active)?.school || target.label}`, 'ok');
-  if (location.hash === '#beranda' || !location.hash) route(); else location.hash = 'beranda';
 }
 
 function renderRail() {

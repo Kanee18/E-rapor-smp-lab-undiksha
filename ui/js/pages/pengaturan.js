@@ -3,6 +3,7 @@
 import { api } from '../api.js';
 import { h, autoGrow, button, confirmBox, debounce, errorText, icon, link, rankMap, stamp, toast } from '../dom.js';
 import { PHRASE_CATEGORIES } from '../narrative.js';
+import { receiveSettings, shareSettings } from '../share-settings.js';
 import { openSignatureEditor } from '../signature.js';
 import { atlExamplesFor } from '../atl-examples.js';
 
@@ -15,7 +16,7 @@ const SECOND_GROUPS = [
 const newId = (prefix) => `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
 export async function render(ctx) {
-  const { app, content, setTitle, onLeave, onScroll } = ctx;
+  const { app, content, actions, setTitle, onLeave, onScroll } = ctx;
   setTitle('Pengaturan', 'Berlaku untuk semua rapor.');
   let draft = structuredClone(app.data.settings);
   let dirty = false;
@@ -35,10 +36,21 @@ export async function render(ctx) {
       setDirty(false);
       toast('Pengaturan tersimpan', 'ok');
       draw();
+      return true;
     } catch (e) {
       toast(errorText(e), 'error');
+      return false;
     }
   }
+
+  // ---------- berbagi dengan guru lain: memakai pengaturan yang tersimpan, jadi draf disimpan dulu
+  const afterSaving = (next) => async () => {
+    const ready = !dirty || (await confirmBox('Ada perubahan yang belum disimpan. Simpan dulu, lalu lanjutkan?', { title: 'Simpan perubahan', ok: 'Simpan, lalu lanjut' }) && await save());
+    if (ready) next(app);
+  };
+  actions.append(
+    button('Terima dari guru lain…', { onClick: afterSaving(receiveSettings) }),
+    button('Bagikan ke guru lain…', { onClick: afterSaving(shareSettings) }));
 
   onLeave(async (opts) => (dirty
     ? (opts?.force
@@ -493,7 +505,11 @@ export async function render(ctx) {
             { key: 'name', label: 'Kelas', type: 'readonly', width: '120px' },
             { key: 'homeroom_teacher', label: 'Nama wali kelas, lengkap dengan gelar', placeholder: 'mis. Ni Ketut …, S.Pd.' },
           ], { fixed: true })
-          : h('p', { class: 'muted' }, 'Belum ada kelas. Impor data siswa dulu.')),
+          : h('p', { class: 'muted' }, 'Belum ada kelas. Impor data siswa dulu.'),
+        app.data.homerooms.length
+          ? h('p', { class: 'hint', style: { marginTop: '8px' } }, 'Nama wali kelas ', h('b', {}, app.data.homerooms.map((c) => c.name).join(', ')),
+            ' sudah diterima dari guru lain dan terisi otomatis setelah data siswanya diimpor.')
+          : null),
 
       set('ttd', 'Tanda tangan', 'Setiap rapor memuat dua tanda tangan: wali kelas (berbeda per kelas) dan kepala sekolah.',
         signatureSection(d)),

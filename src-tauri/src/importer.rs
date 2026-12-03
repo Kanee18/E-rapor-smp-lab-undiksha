@@ -11,7 +11,7 @@
 use crate::model::{
     canonical_key, class_sort_key, format_attendance_ratio, format_attendance_sia, AppData, ClassConfig, Student,
 };
-use crate::names::{match_names, normalize_name, MatchKind};
+use crate::names::{match_names, normalize_name, same_person, MatchKind};
 use calamine::{open_workbook_auto, Data, Reader};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashSet};
@@ -503,6 +503,7 @@ fn wanted_set(classes: &[String]) -> HashSet<String> {
     classes.iter().map(|c| normalize_class(c)).collect()
 }
 
+/// Setiap kelas yang punya siswa punya baris wali kelas di Pengaturan.
 pub fn ensure_class_configs(data: &mut AppData) {
     let mut names: Vec<String> = data.students.iter().map(|s| s.class_name.clone()).collect();
     names.sort_by_key(|c| class_sort_key(c));
@@ -516,6 +517,19 @@ pub fn ensure_class_configs(data: &mut AppData) {
             });
         }
     }
+    // wali kelas yang sudah diterima dari guru lain dan menunggu kelasnya ada
+    let classes = &mut data.settings.classes;
+    data.homerooms.retain(|h| {
+        let Some(c) = classes.iter_mut().find(|c| c.name == h.name) else { return true };
+        if c.homeroom_teacher.trim().is_empty() {
+            c.homeroom_teacher = h.homeroom_teacher.clone();
+        }
+        // namanya bisa sudah terisi dari form guru lain, yang tidak membawa gambar tanda tangan
+        if c.homeroom_signature.is_empty() && same_person(&c.homeroom_teacher, &h.homeroom_teacher) {
+            c.homeroom_signature = h.homeroom_signature.clone();
+        }
+        false
+    });
     data.settings.classes.sort_by_key(|c| class_sort_key(&c.name));
 }
 
