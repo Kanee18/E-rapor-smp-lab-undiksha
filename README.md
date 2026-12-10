@@ -113,11 +113,13 @@ dan tab Nilai proyek), opsional dengan daftar siswa sudah tercantum. Kode: `src-
    semester baru* (data diarsipkan; pengaturan dibawa; nilai & isian dikosongkan).
 6. **Pengaturan**: logo sekolah, identitas rapor, kotak identitas siswa, rumus & rentang predikat, daftar mapel (bisa lebih dari 3),
    atribut ATL, 7 proyek, wali kelas, ukuran kertas, dan desain rapor kustom.
-   - **Tanda tangan** (wali kelas per kelas + kepala sekolah): pilih *tanda tangan basah*
+   - **Tanda tangan** (wali kelas per kelas + kepala sekolah): pilih posisinya (wali kelas di kiri atau
+     kepala sekolah di kiri; `Settings.principal_on_left`), lalu *tanda tangan basah*
      (ruang dikosongkan) atau *digital*. Tanda tangan digital bisa dari foto/scan kertas
      (latar kertas dihapus otomatis), tempel screenshot (Ctrl+V), atau digambar langsung.
      Disimpan sebagai PNG transparan di data aplikasi (ikut backup). Template kustom lama
-     perlu disalin ulang dari desain bawaan agar memuat tanda tangan.
+     perlu disalin ulang dari desain bawaan agar memuat tanda tangan dan mengikuti pilihan posisinya
+     (`signature_order`).
    - **Berbagi pengaturan antar guru** (`src-tauri/src/sharing.rs`, `ui/js/share-settings.js`): *Bagikan ke
      guru lain…* menyimpan semua Pengaturan satu jenjang ke satu file `.eraport` (isinya JSON); *Terima dari
      guru lain…* menampilkan isi file dan akibatnya di laptop itu, lalu memakainya.

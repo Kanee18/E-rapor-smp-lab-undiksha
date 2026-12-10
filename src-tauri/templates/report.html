@@ -141,8 +141,13 @@
   <div class="signs">
     {% if place_date %}<div class="place">{{ place_date }}</div>{% endif %}
     <div class="row">
-      <div class="sig"><div class="space">{% if st.homeroom_signature %}<img class="sig-img" decoding="async" src="{{ st.homeroom_signature }}" alt="">{% endif %}</div><div class="name">{{ st.homeroom or "(..............................................)" }}</div><div>{{ homeroom_title }}</div></div>
+      {%- for who in signature_order %}
+      {%- if who == "principal" %}
       <div class="sig"><div class="space">{% if principal_signature %}<img class="sig-img" decoding="async" src="{{ principal_signature }}" alt="">{% endif %}</div><div class="name">{{ principal_name or "(..............................................)" }}</div><div>{{ principal_title }}</div></div>
+      {%- else %}
+      <div class="sig"><div class="space">{% if st.homeroom_signature %}<img class="sig-img" decoding="async" src="{{ st.homeroom_signature }}" alt="">{% endif %}</div><div class="name">{{ st.homeroom or "(..............................................)" }}</div><div>{{ homeroom_title }}</div></div>
+      {%- endif %}
+      {%- endfor %}
     </div>
   </div>
 </section>

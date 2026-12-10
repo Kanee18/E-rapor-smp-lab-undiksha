@@ -201,6 +201,8 @@ pub fn apply(data: &mut AppData, shared: &Shared) -> Result<Outcome, String> {
     let signing = |s: &Settings| if s.digital_signature { "digital" } else { "basah" };
     note(&mut out.changes, "Ukuran kertas", &local.paper_size, &s.paper_size, &initial.paper_size);
     note(&mut out.changes, "Tanda tangan", signing(&local), signing(&s), signing(&initial));
+    let side = |s: &Settings| if s.principal_on_left { "kepala sekolah di kiri" } else { "wali kelas di kiri" };
+    note(&mut out.changes, "Posisi tanda tangan", side(&local), side(&s), side(&initial));
 
     // ---- wali kelas: kelas yang belum ada siswanya di sini menunggu di `homerooms`
     let from_file = std::mem::replace(&mut s.classes, local.classes.clone());
@@ -1085,6 +1087,7 @@ mod tests {
         second.settings.school_name = "SD Laboratorium Undiksha Singaraja".into(); // diisi aplikasi saat jenjang dibuka
         second.settings.place_date = "Singaraja, 1 Mei 2027".into();
         second.settings.paper_size = "Letter".into();
+        second.settings.principal_on_left = true;
         second.settings.grading.weight_ph = 30.0;
         second.settings.subjects[0].indicator = "Ketikan guru kedua.".into();
         second.settings.subjects[1].name = "LANGUAGE: BAHASA INDONESIA".into(); // hanya beda huruf besar
@@ -1102,6 +1105,7 @@ mod tests {
             [
                 change("Tempat & tanggal", "Singaraja, 1 Mei 2027", "Singaraja, 18 Juni 2027"),
                 change("Ukuran kertas", "Letter", "F4"),
+                change("Posisi tanda tangan", "kepala sekolah di kiri", "wali kelas di kiri"),
                 change("Wali kelas IX-1", "Ni Kadek Rai, S.Pd.", "Ni Ketut Ayu, S.Pd."),
                 change("Rumus nilai akhir", "PH 30% + PTS 50%", "PH 60% + PTS 40%"),
             ]

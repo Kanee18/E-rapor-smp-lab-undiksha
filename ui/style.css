@@ -219,7 +219,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 }
 input.invalid { border-color: var(--danger); box-shadow: 0 0 0 3px #FBE9E7; }
 label.field { display: flex; flex-direction: column; gap: 6px; }
-label.field > .lbl { font-size: 13px; font-weight: 600; color: var(--text); }
+div.field { display: flex; flex-direction: column; gap: 8px; }
+label.field > .lbl, div.field > .lbl { font-size: 13px; font-weight: 600; color: var(--text); }
 .check { display: inline-flex; align-items: center; gap: 9px; cursor: pointer; }
 input[type=checkbox], input[type=radio] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .search { max-width: 260px; }
@@ -689,6 +690,9 @@ dialog.modal::backdrop { background: rgba(25, 28, 35, .28); backdrop-filter: blu
 .choice input { margin-top: 3px; flex: none; }
 .choice > span { display: flex; flex-direction: column; gap: 3px; line-height: 1.45; }
 .choice.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.choice > .sig-side { flex: 1; gap: 10px; }
+.sig-side-demo { display: flex; gap: 14px; }
+.sig-side-demo span { flex: 1; padding-top: 4px; border-top: 1px solid var(--text-3); font-size: 12px; color: var(--text-2); text-align: center; }
 .sig-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
 .sig-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: var(--shadow-xs); }
 .sig-thumb { height: 78px; display: grid; place-items: center; border: 1px dashed var(--line-2); border-radius: 9px; background: var(--soft); }

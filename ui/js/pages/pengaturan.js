@@ -289,10 +289,20 @@ export async function render(ctx) {
           onSave: (url) => { setImg(url); markDirty(); draw(); toast('Tanda tangan siap. Klik Simpan di bawah untuk menyimpan.', 'ok'); },
         }) }),
         img ? button('Hapus', { kind: 'sm quiet', onClick: () => { setImg(''); markDirty(); draw(); } }) : null));
+    // posisi di rapor: contoh kecil susunannya, dibaca dari kiri ke kanan
+    const side = (value, left, right) => h('label', { class: `choice${d.principal_on_left === value ? ' on' : ''}` },
+      h('input', { type: 'radio', name: 'sig-side', checked: d.principal_on_left === value, onchange: () => { d.principal_on_left = value; markDirty(); draw(); } }),
+      h('span', { class: 'sig-side' }, h('b', {}, `${left} di kiri`),
+        h('span', { class: 'sig-side-demo', 'aria-hidden': 'true' }, h('span', {}, left), h('span', {}, right))));
     return h('div', { class: 'stack', style: { gap: '16px' } },
-      h('div', { class: 'choices' },
-        choice(false, 'Tanda tangan basah', 'Ruang tanda tangan dikosongkan; ditandatangani dengan pulpen setelah dicetak.'),
-        choice(true, 'Tanda tangan digital', 'Gambar tanda tangan langsung tercetak di setiap rapor.')),
+      h('div', { class: 'field' }, h('span', { class: 'lbl' }, 'Posisi di rapor'),
+        h('div', { class: 'choices' },
+          side(false, 'Wali kelas', 'Kepala sekolah'),
+          side(true, 'Kepala sekolah', 'Wali kelas'))),
+      h('div', { class: 'field' }, h('span', { class: 'lbl' }, 'Cara menandatangani'),
+        h('div', { class: 'choices' },
+          choice(false, 'Tanda tangan basah', 'Ruang tanda tangan dikosongkan; ditandatangani dengan pulpen setelah dicetak.'),
+          choice(true, 'Tanda tangan digital', 'Gambar tanda tangan langsung tercetak di setiap rapor.'))),
       d.digital_signature
         ? h('div', { class: 'stack', style: { gap: '12px' } },
           h('div', { class: 'sig-cards' },

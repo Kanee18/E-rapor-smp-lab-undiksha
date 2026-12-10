@@ -94,6 +94,8 @@ struct Context {
     principal_name: String,
     principal_title: String,
     principal_signature: String,
+    /// Urutan tanda tangan dari kiri: "homeroom" dan "principal".
+    signature_order: [&'static str; 2],
     homeroom_title: String,
     scale_descriptor: String,
     legend: Vec<LegendItem>,
@@ -264,6 +266,7 @@ fn build_context(data: &AppData, ids: &[String]) -> Context {
         principal_name: st.principal_name.trim().to_string(),
         principal_title: st.principal_title.trim().to_string(),
         principal_signature: signature(st, &st.principal_signature),
+        signature_order: if st.principal_on_left { ["principal", "homeroom"] } else { ["homeroom", "principal"] },
         homeroom_title: st.homeroom_title.trim().to_string(),
         scale_descriptor,
         legend,
@@ -400,6 +403,23 @@ mod tests {
         // alamat dari luar tidak pernah dimuat
         d.settings.principal_signature = "https://contoh.invalid/ttd.png".into();
         assert_eq!(count(&render(&d, &["2".into()], None).unwrap()), 0);
+    }
+
+    #[test]
+    fn principal_signature_can_sit_on_either_side() {
+        let mut d = data_with(Student { id: "1".into(), class_name: "IX-1".into(), ..Default::default() });
+        d.settings.classes = vec![crate::model::ClassConfig { name: "IX-1".into(), homeroom_teacher: "Bu Wali".into(), ..Default::default() }];
+        d.settings.principal_name = "Pak Kepala".into();
+        let order = |d: &AppData| {
+            let html = render(d, &["1".into()], None).unwrap();
+            let signs = &html[html.find("class=\"signs\"").unwrap()..];
+            signs.find("Bu Wali").unwrap() < signs.find("Pak Kepala").unwrap()
+        };
+        assert!(order(&d), "bawaan: wali kelas di kiri");
+        d.settings.principal_on_left = true;
+        assert!(!order(&d), "kepala sekolah di kiri");
+        d.settings.digital_signature = true;
+        assert!(!order(&d), "tanda tangan digital ikut pindah");
     }
 
     #[test]
