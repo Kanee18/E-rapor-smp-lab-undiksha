@@ -690,9 +690,15 @@ dialog.modal::backdrop { background: rgba(25, 28, 35, .28); backdrop-filter: blu
 .choice input { margin-top: 3px; flex: none; }
 .choice > span { display: flex; flex-direction: column; gap: 3px; line-height: 1.45; }
 .choice.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.choice > .sig-side { flex: 1; gap: 10px; }
-.sig-side-demo { display: flex; gap: 14px; }
-.sig-side-demo span { flex: 1; padding-top: 4px; border-top: 1px solid var(--text-3); font-size: 12px; color: var(--text-2); text-align: center; }
+/* pratinjau tanda tangan: tiruan bagian bawah rapor (templates/report.html, .signs) */
+.sig-preview { padding: 20px 28px 22px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: var(--shadow-xs);
+  font-family: Arial, Helvetica, sans-serif; font-size: 13px; line-height: 1.38; color: #383838; }
+.sig-preview .place { text-align: right; padding-right: 5%; margin-bottom: 2px; }
+.sig-preview .row { display: flex; justify-content: space-between; }
+.sig-preview .sig { flex: 0 0 36%; text-align: center; }
+.sig-preview .space { height: 78px; position: relative; }
+.sig-preview .space img { position: absolute; left: 50%; bottom: -10px; transform: translateX(-50%); max-height: 90px; max-width: 95%; }
+.sig-preview .name { font-weight: 700; color: #1F2A37; border-top: 1px solid #383838; padding-top: 4px; }
 .sig-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
 .sig-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: var(--shadow-xs); }
 .sig-thumb { height: 78px; display: grid; place-items: center; border: 1px dashed var(--line-2); border-radius: 9px; background: var(--soft); }

@@ -266,7 +266,7 @@ fn build_context(data: &AppData, ids: &[String]) -> Context {
         principal_name: st.principal_name.trim().to_string(),
         principal_title: st.principal_title.trim().to_string(),
         principal_signature: signature(st, &st.principal_signature),
-        signature_order: if st.principal_on_left { ["principal", "homeroom"] } else { ["homeroom", "principal"] },
+        signature_order: if st.homeroom_on_left { ["homeroom", "principal"] } else { ["principal", "homeroom"] },
         homeroom_title: st.homeroom_title.trim().to_string(),
         scale_descriptor,
         legend,
@@ -410,16 +410,21 @@ mod tests {
         let mut d = data_with(Student { id: "1".into(), class_name: "IX-1".into(), ..Default::default() });
         d.settings.classes = vec![crate::model::ClassConfig { name: "IX-1".into(), homeroom_teacher: "Bu Wali".into(), ..Default::default() }];
         d.settings.principal_name = "Pak Kepala".into();
-        let order = |d: &AppData| {
+        let homeroom_first = |d: &AppData| {
             let html = render(d, &["1".into()], None).unwrap();
             let signs = &html[html.find("class=\"signs\"").unwrap()..];
             signs.find("Bu Wali").unwrap() < signs.find("Pak Kepala").unwrap()
         };
-        assert!(order(&d), "bawaan: wali kelas di kiri");
-        d.settings.principal_on_left = true;
-        assert!(!order(&d), "kepala sekolah di kiri");
+        assert!(!homeroom_first(&d), "bawaan: kepala sekolah di kiri");
+        d.settings.homeroom_on_left = true;
+        assert!(homeroom_first(&d), "wali kelas di kiri");
         d.settings.digital_signature = true;
-        assert!(!order(&d), "tanda tangan digital ikut pindah");
+        assert!(homeroom_first(&d), "tanda tangan digital ikut pindah");
+        // data dari v0.2.5 (`principal_on_left`) kembali ke bawaan
+        for old in [r#"{"principal_on_left": false}"#, r#"{"principal_on_left": true}"#] {
+            let s: crate::model::Settings = serde_json::from_str(old).unwrap();
+            assert!(!s.homeroom_on_left, "{old}");
+        }
     }
 
     #[test]

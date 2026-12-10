@@ -81,8 +81,9 @@ pub struct Settings {
     pub digital_signature: bool,
     /// Tanda tangan kepala sekolah: data URL PNG berlatar transparan. Kosong = belum ada.
     pub principal_signature: String,
-    /// true = kepala sekolah di kiri dan wali kelas di kanan. Bawaan: wali kelas di kiri.
-    pub principal_on_left: bool,
+    /// true = wali kelas di kiri dan kepala sekolah di kanan. Bawaan: kepala sekolah di kiri.
+    /// (Pengganti `principal_on_left` dari v0.2.5, yang sengaja diabaikan supaya semua kembali ke bawaan.)
+    pub homeroom_on_left: bool,
     /// "A4", "F4", atau "Letter".
     pub paper_size: String,
     /// Tampilkan angka di samping predikat (mis. "ME (92)"). Default: tidak.
@@ -162,7 +163,7 @@ impl Default for Settings {
             homeroom_title: "Homeroom Teacher".into(),
             digital_signature: false,
             principal_signature: String::new(),
-            principal_on_left: false,
+            homeroom_on_left: false,
             paper_size: "A4".into(),
             show_numeric_score: false,
             effective_days: 100,

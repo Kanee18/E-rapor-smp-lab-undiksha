@@ -113,8 +113,8 @@ dan tab Nilai proyek), opsional dengan daftar siswa sudah tercantum. Kode: `src-
    semester baru* (data diarsipkan; pengaturan dibawa; nilai & isian dikosongkan).
 6. **Pengaturan**: logo sekolah, identitas rapor, kotak identitas siswa, rumus & rentang predikat, daftar mapel (bisa lebih dari 3),
    atribut ATL, 7 proyek, wali kelas, ukuran kertas, dan desain rapor kustom.
-   - **Tanda tangan** (wali kelas per kelas + kepala sekolah): pilih posisinya (wali kelas di kiri atau
-     kepala sekolah di kiri; `Settings.principal_on_left`), lalu *tanda tangan basah*
+   - **Tanda tangan** (wali kelas per kelas + kepala sekolah): pilih posisinya (kepala sekolah di kiri sebagai
+     bawaan, atau wali kelas di kiri; `Settings.homeroom_on_left`) dengan pratinjau langsung, lalu *tanda tangan basah*
      (ruang dikosongkan) atau *digital*. Tanda tangan digital bisa dari foto/scan kertas
      (latar kertas dihapus otomatis), tempel screenshot (Ctrl+V), atau digambar langsung.
      Disimpan sebagai PNG transparan di data aplikasi (ikut backup). Template kustom lama

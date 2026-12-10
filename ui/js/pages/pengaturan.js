@@ -276,6 +276,7 @@ export async function render(ctx) {
   };
 
   // ---------- tanda tangan: pilih mode, lalu kelola gambar per orang
+  let refreshSigPreview = null;
   function signatureSection(d) {
     const choice = (value, label, desc) => h('label', { class: `choice${d.digital_signature === value ? ' on' : ''}` },
       h('input', { type: 'radio', name: 'sig-mode', checked: d.digital_signature === value, onchange: () => { d.digital_signature = value; markDirty(); draw(); } }),
@@ -289,20 +290,37 @@ export async function render(ctx) {
           onSave: (url) => { setImg(url); markDirty(); draw(); toast('Tanda tangan siap. Klik Simpan di bawah untuk menyimpan.', 'ok'); },
         }) }),
         img ? button('Hapus', { kind: 'sm quiet', onClick: () => { setImg(''); markDirty(); draw(); } }) : null));
-    // posisi di rapor: contoh kecil susunannya, dibaca dari kiri ke kanan
-    const side = (value, left, right) => h('label', { class: `choice${d.principal_on_left === value ? ' on' : ''}` },
-      h('input', { type: 'radio', name: 'sig-side', checked: d.principal_on_left === value, onchange: () => { d.principal_on_left = value; markDirty(); draw(); } }),
-      h('span', { class: 'sig-side' }, h('b', {}, `${left} di kiri`),
-        h('span', { class: 'sig-side-demo', 'aria-hidden': 'true' }, h('span', {}, left), h('span', {}, right))));
+    const side = (value, label) => h('label', { class: `choice${d.homeroom_on_left === value ? ' on' : ''}` },
+      h('input', { type: 'radio', name: 'sig-side', checked: d.homeroom_on_left === value, onchange: () => { d.homeroom_on_left = value; markDirty(); draw(); } }),
+      h('span', {}, h('b', {}, label)));
+    // pratinjau bagian bawah rapor, disusun seperti di templates/report.html (.signs)
+    const example = d.classes.find((c) => c.homeroom_teacher.trim()) || d.classes[0];
+    const person = (name, title, img) => h('div', { class: 'sig' },
+      h('div', { class: 'space' }, d.digital_signature && img ? h('img', { src: img, alt: '' }) : null),
+      h('div', { class: 'name' }, name.trim() || '(..............................)'),
+      h('div', {}, title));
+    const principal = () => person(d.principal_name, d.principal_title, d.principal_signature);
+    const homeroom = () => person(example?.homeroom_teacher || '', d.homeroom_title, example?.homeroom_signature);
+    const paper = () => h('div', { class: 'sig-preview' },
+      d.place_date.trim() ? h('div', { class: 'place' }, d.place_date) : null,
+      h('div', { class: 'row' }, d.homeroom_on_left ? [homeroom(), principal()] : [principal(), homeroom()]));
+    let shown = paper();
+    // nama & tempat/tanggal diketik di bagian lain halaman ini: pratinjau ikut berubah saat mengetik
+    refreshSigPreview = () => { const next = paper(); shown.replaceWith(next); shown = next; };
+    const preview = h('div', { class: 'field' }, h('span', { class: 'lbl' }, 'Pratinjau di rapor'), shown,
+      h('p', { class: 'hint' }, example
+        ? `Contoh dengan wali kelas ${example.name}. Setiap kelas memakai nama wali kelasnya sendiri.`
+        : 'Nama wali kelas muncul setelah data siswa diimpor.'));
     return h('div', { class: 'stack', style: { gap: '16px' } },
       h('div', { class: 'field' }, h('span', { class: 'lbl' }, 'Posisi di rapor'),
         h('div', { class: 'choices' },
-          side(false, 'Wali kelas', 'Kepala sekolah'),
-          side(true, 'Kepala sekolah', 'Wali kelas'))),
+          side(false, 'Kepala sekolah di kiri'),
+          side(true, 'Wali kelas di kiri'))),
       h('div', { class: 'field' }, h('span', { class: 'lbl' }, 'Cara menandatangani'),
         h('div', { class: 'choices' },
           choice(false, 'Tanda tangan basah', 'Ruang tanda tangan dikosongkan; ditandatangani dengan pulpen setelah dicetak.'),
           choice(true, 'Tanda tangan digital', 'Gambar tanda tangan langsung tercetak di setiap rapor.'))),
+      preview,
       d.digital_signature
         ? h('div', { class: 'stack', style: { gap: '12px' } },
           h('div', { class: 'sig-cards' },
@@ -537,7 +555,7 @@ export async function render(ctx) {
     } }, s.title));
     const markToc = (i) => tocButtons.forEach((b, j) => { b.classList.toggle('active', i === j); b.setAttribute('aria-current', i === j ? 'true' : 'false'); });
     const toc = h('nav', { class: 'toc', 'aria-label': 'Bagian pengaturan' }, tocButtons);
-    content.replaceChildren(h('div', { class: 'settings' }, toc, h('div', {}, body, saveBar)));
+    content.replaceChildren(h('div', { class: 'settings', oninput: () => refreshSigPreview?.() }, toc, h('div', {}, body, saveBar)));
     const spy = debounce(() => {
       const limit = content.getBoundingClientRect().top + 120;
       let current = 0;
