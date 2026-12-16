@@ -336,7 +336,7 @@ export async function render(ctx) {
         h('div', { class: 'nm' }, sv.name),
         h('div', { class: 'score-cell' }, stamp(sv.result, ranks),
           sv.result.score !== null ? `nilai ${fmtNum(sv.result.score)}` : h('span', { class: 'small' }, sv.result.message || '—')),
-        indicatorEditor(settings.subjects.find((x) => x.id === sv.subject_id)?.indicator ?? '', fields.subject_notes[sv.subject_id] ?? '',
+        indicatorEditor(sv.default_indicator, fields.subject_notes[sv.subject_id] ?? '',
           (val) => { fields.subject_notes[sv.subject_id] = val; changed(); })));
 
       const section = (no, title, lede, ...body) => h('section', { class: 'doc-sec' },

@@ -837,6 +837,7 @@ pub fn import_form(data: &mut AppData, path: &Path) -> Result<FormImportReport, 
                     nis: snap.as_ref().map(|sn| sn.nis.clone()).unwrap_or_default(),
                     nisn: snap.as_ref().map(|sn| sn.nisn.clone()).unwrap_or_default(),
                     name: resolved_name,
+                    religion: snap.as_ref().map(|sn| sn.religion.clone()).unwrap_or_default(),
                     gender: snap.as_ref().map(|sn| sn.gender.clone()).unwrap_or_default(),
                     class_name: resolved_class.clone(),
                     ..Default::default()
@@ -895,6 +896,9 @@ pub fn import_form(data: &mut AppData, path: &Path) -> Result<FormImportReport, 
             }
             if student.nisn.is_empty() && !sn.nisn.is_empty() {
                 student.nisn = sn.nisn.clone();
+            }
+            if student.religion.is_empty() {
+                student.religion = sn.religion.clone();
             }
             if student.gender.is_empty() && !sn.gender.is_empty() {
                 student.gender = sn.gender.clone();

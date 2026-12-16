@@ -729,7 +729,7 @@ mod tests {
     use crate::model::{ScoreEntry, Student};
 
     fn sub(name: &str, source: &str) -> SubjectConfig {
-        SubjectConfig { id: canonical_key(name), name: name.into(), source_key: source.into(), indicator: String::new() }
+        SubjectConfig { id: canonical_key(name), name: name.into(), source_key: source.into(), ..Default::default() }
     }
 
     #[test]

@@ -24,6 +24,7 @@ pub struct RosterRow {
     pub nisn: String,
     #[serde(default)]
     pub gender: String,
+    pub religion: Option<String>,
     /// Jumlah hari Sakit/Izin/Alpa. `None` = tidak diubah.
     #[serde(default)]
     pub attendance: Option<Sia>,
@@ -79,6 +80,7 @@ pub fn apply_roster(
             name: clean(&r.name),
             nis: r.nis.trim().to_string(),
             nisn: r.nisn.trim().to_string(),
+            religion: r.religion.map(|v| crate::model::normalize_religion(&v)),
             gender: normalize_gender(&r.gender),
             attendance: r.attendance,
         })
@@ -179,6 +181,9 @@ pub fn apply_roster(
                 s.nis = r.nis;
                 s.nisn = r.nisn;
                 s.gender = r.gender;
+                if let Some(religion) = r.religion {
+                    s.religion = religion;
+                }
                 s.class_name = class_name.clone();
                 s.order = order;
                 result.updated += 1;
@@ -194,6 +199,7 @@ pub fn apply_roster(
                     nis: r.nis,
                     nisn: r.nisn,
                     gender: r.gender,
+                    religion: r.religion.unwrap_or_default(),
                     class_name: class_name.clone(),
                     ..Default::default()
                 };
@@ -272,7 +278,7 @@ pub fn write_students(data: &AppData, classes: &[String], level: &str, path: &Pa
     .map_err(xerr)?;
 
     let hr = 3u32;
-    for (c, (t, w)) in [("No", 6.0), ("Nama", 38.0), ("NIS", 14.0), ("NISN", 15.0), ("L/P", 6.0), ("Kelas", 10.0)]
+    for (c, (t, w)) in [("No", 6.0), ("Nama", 38.0), ("NIS", 14.0), ("NISN", 15.0), ("L/P", 6.0), ("Kelas", 10.0), ("Agama", 17.0)]
         .into_iter()
         .enumerate()
     {
@@ -294,9 +300,10 @@ pub fn write_students(data: &AppData, classes: &[String], level: &str, path: &Pa
         ws.write_with_format(r, 3, &s.nisn, &text).map_err(xerr)?;
         ws.write_with_format(r, 4, &s.gender, &body).map_err(xerr)?;
         ws.write_with_format(r, 5, &s.class_name, &body).map_err(xerr)?;
+        ws.write_with_format(r, 6, &s.religion, &body).map_err(xerr)?;
     }
     ws.set_freeze_panes(hr + 1, 0).map_err(xerr)?;
-    ws.autofilter(hr, 0, hr + list.len() as u32, 5).map_err(xerr)?;
+    ws.autofilter(hr, 0, hr + list.len() as u32, 6).map_err(xerr)?;
     wb.save(path)
         .map_err(|e| format!("File tidak bisa disimpan (mungkin sedang dibuka di Excel?): {e}"))?;
     Ok(list.len())
@@ -308,7 +315,7 @@ mod tests {
     use crate::model::{ClassConfig, ScoreEntry};
 
     fn row(id: Option<&str>, name: &str, nis: &str, nisn: &str, g: &str) -> RosterRow {
-        RosterRow { id: id.map(Into::into), name: name.into(), nis: nis.into(), nisn: nisn.into(), gender: g.into(), attendance: None }
+        RosterRow { id: id.map(Into::into), name: name.into(), nis: nis.into(), nisn: nisn.into(), gender: g.into(), religion: None, attendance: None }
     }
 
     fn sample() -> AppData {
@@ -412,6 +419,7 @@ mod tests {
     #[test]
     fn exported_file_imports_back_in_the_same_order() {
         let mut d = sample();
+        d.students[1].religion = "Hindu".into();
         d.students[1].order = Some(0); // Bagus di depan Ayu
         let path = std::env::temp_dir().join(format!("eraport-roster-{}.xlsx", std::process::id()));
         assert_eq!(write_students(&d, &[], "SMP", &path).unwrap(), 3);
@@ -426,6 +434,7 @@ mod tests {
         crate::importer::apply_students(&mut other, rows, &["VII-1".into(), "VII-2".into()]);
         let mut list: Vec<_> = other.students.iter().collect();
         list.sort_by(|a, b| crate::model::compare_students(a, b));
+        assert_eq!(list[0].religion, "Hindu");
         assert_eq!(list.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Bagus", "Ayu", "Citra"]);
         let _ = std::fs::remove_file(&path);
     }

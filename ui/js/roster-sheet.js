@@ -1,10 +1,11 @@
 // Lembar kelas seperti Excel, langsung di halaman Data siswa (bukan pop-up):
 // daftar siswa (nama, NIS, NISN, L/P) + catatan Sakit/Izin/Alpa, tersimpan otomatis.
 // Urutan baris = nomor absen (urutan di semua halaman dan di rapor).
+import { religionList } from './religion.js';
 import { api } from './api.js';
 import { h, button, confirmBox, debounce, errorText, icon, shortcut, toast } from './dom.js';
 
-const COLS = ['name', 'nis', 'nisn', 'gender', 's', 'i', 'a'];
+const COLS = ['name', 'nis', 'nisn', 'gender', 's', 'i', 'a', 'religion'];
 const DAY_COLS = ['s', 'i', 'a'];
 
 const genderOf = (raw) => {
@@ -20,7 +21,7 @@ const parseDays = (raw) => {
   if (t === '-') return 0;
   return /^\d{1,3}$/.test(t) && Number(t) <= 366 ? Number(t) : undefined;
 };
-const blank = () => ({ id: null, name: '', nis: '', nisn: '', gender: '', s: '', i: '', a: '' });
+const blank = () => ({ id: null, name: '', nis: '', nisn: '', gender: '', religion: '', s: '', i: '', a: '' });
 const isEmpty = (r) => !r.id && !r.name.trim() && !r.nis.trim() && !r.nisn.trim() && !DAY_COLS.some((k) => String(r[k]).trim());
 const badNisn = (v) => v.trim() !== '' && !/^\d{10}$/.test(v.trim());
 
@@ -47,7 +48,7 @@ export function rosterSheet(app, className, { onClassName } = {}) {
       .filter((s) => s.class_name === savedClass)
       .sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.name.localeCompare(b.name, 'id'))
       .map((s) => ({
-        id: s.id, name: s.name, nis: s.nis, nisn: s.nisn, gender: s.gender,
+        id: s.id, name: s.name, nis: s.nis, nisn: s.nisn, gender: s.gender, religion: s.religion,
         s: s.attendance_s ?? '', i: s.attendance_i ?? '', a: s.attendance_a ?? '',
       }))
     : [];
@@ -79,7 +80,7 @@ export function rosterSheet(app, className, { onClassName } = {}) {
     if (problem) { setStatus('error', `Belum tersimpan: ${problem}`); return false; }
     const keep = rows.filter((r) => !isEmpty(r));
     const payload = keep.map((r) => ({
-      id: r.id, name: r.name, nis: r.nis, nisn: r.nisn, gender: r.gender,
+      id: r.id, name: r.name, nis: r.nis, nisn: r.nisn, gender: r.gender, religion: r.religion,
       attendance: { s: parseDays(r.s), i: parseDays(r.i), a: parseDays(r.a) },
     }));
     dirty = false;
@@ -252,6 +253,7 @@ export function rosterSheet(app, className, { onClassName } = {}) {
       }, [['', '—'], ['L', 'L'], ['P', 'P']].map(([v, t]) => h('option', { value: v, selected: r.gender === v }, t)))),
       DAY_COLS.map((k, n) => h('td', { class: `w-day${n === 0 ? ' gl' : ''}` },
         cell(r, i, k, { inputmode: 'numeric', placeholder: '·', 'aria-label': { s: 'Sakit', i: 'Izin', a: 'Alpa' }[k] }))),
+      h('td', {}, cell(r, i, 'religion', { list: 'religion-options', 'aria-label': 'Agama' })),
       h('td', { class: 'att-out tabular' }, attendanceText(r, effDays)),
       h('td', { class: 'row-tools' },
         h('button', { type: 'button', class: 'icon-btn', title: 'Naikkan (Alt+↑)', tabIndex: -1, onclick: () => moveRow(i, -1) }, icon('up')),
@@ -274,6 +276,7 @@ export function rosterSheet(app, className, { onClassName } = {}) {
   else setStatus('', 'Mulai dengan nama kelas, lalu ketik nama siswa');
 
   const node = h('div', { class: 'roster-page' },
+    religionList(app.data.students),
     h('div', { class: 'roster-bar' },
       h('label', { class: 'field roster-class' }, h('span', { class: 'lbl' }, 'Nama kelas'), classInput),
       h('p', { class: 'hint' },
@@ -288,6 +291,7 @@ export function rosterSheet(app, className, { onClassName } = {}) {
             h('th', { class: 'idx' }, 'No'), h('th', {}, 'Nama lengkap'), h('th', {}, 'NIS'), h('th', {}, 'NISN'), h('th', {}, 'L/P'),
             h('th', { class: 'c gl', title: 'Sakit (hari)' }, 'S'), h('th', { class: 'c', title: 'Izin (hari)' }, 'I'),
             h('th', { class: 'c', title: 'Alpa / tanpa keterangan (hari)' }, 'A'),
+            h('th', {}, 'Agama'),
             h('th', { title: `Kehadiran di rapor, dari ${effDays} hari efektif` }, 'Hadir'), h('th', {}, ''))),
         tbody),
       h('div', { class: 'add-row' },

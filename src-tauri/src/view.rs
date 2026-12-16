@@ -15,6 +15,7 @@ pub struct SubjectView {
     /// Nilai kedua sesuai Pengaturan (PTS/STS atau SAS/PAS).
     pub second: Option<f64>,
     pub manual: Option<f64>,
+    pub default_indicator: String,
     pub result: Resolved,
     pub indicator: String,
     pub indicator_custom: bool,
@@ -99,7 +100,11 @@ pub fn student_view(s: &Student, settings: &Settings) -> StudentView {
         .map(|cfg| {
             let entry = s.scores.get(&canonical_key(&cfg.source_key));
             let result = resolve_subject(entry, g);
-            let (indicator, indicator_custom) = pick(s.subject_notes.get(&cfg.id), &cfg.indicator);
+            let default_indicator = cfg.religion_indicators.get(&s.religion)
+                .map(|text| text.trim())
+                .filter(|text| !text.is_empty() && !s.religion.is_empty())
+                .unwrap_or(&cfg.indicator);
+            let (indicator, indicator_custom) = pick(s.subject_notes.get(&cfg.id), default_indicator);
             match result.status {
                 Status::Ok => progress.subjects_done += 1,
                 Status::BelowScale => {
@@ -112,6 +117,7 @@ pub fn student_view(s: &Student, settings: &Settings) -> StudentView {
                 subject_id: cfg.id.clone(),
                 name: cfg.name.clone(),
                 source_key: cfg.source_key.clone(),
+                default_indicator: default_indicator.to_owned(),
                 ph: entry.and_then(|e| e.ph),
                 second: entry.and_then(|e| e.second(g)),
                 manual: entry.and_then(|e| e.manual),

@@ -225,6 +225,7 @@ pub struct StudentIdentity {
     nisn: String,
     name: String,
     gender: String,
+    religion: Option<String>,
     class_name: String,
 }
 
@@ -270,6 +271,9 @@ pub fn save_student_identity(state: State<'_, AppState>, student: StudentIdentit
     s.nis = student.nis.trim().to_string();
     s.nisn = student.nisn.trim().to_string();
     s.gender = student.gender.trim().to_uppercase();
+    if let Some(religion) = student.religion {
+        s.religion = crate::model::normalize_religion(&religion);
+    }
     let saved = s.clone();
     ensure_class_configs(data);
     store.save()?;

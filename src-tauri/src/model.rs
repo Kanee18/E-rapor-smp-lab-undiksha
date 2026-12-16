@@ -366,6 +366,21 @@ pub struct SubjectConfig {
     pub source_key: String,
     /// Indikator bawaan (statis) yang tercetak di rapor.
     pub indicator: String,
+    pub religion_indicators: BTreeMap<String, String>,
+}
+
+pub fn normalize_religion(raw: &str) -> String {
+    let trimmed = raw.trim();
+    match trimmed.to_ascii_lowercase().as_str() {
+        "islam" | "muslim" => "Islam",
+        "kristen" | "protestan" | "kristen protestan" => "Kristen",
+        "katolik" | "katholik" | "kristen katolik" => "Katolik",
+        "hindu" => "Hindu",
+        "buddha" | "budha" | "buddhisme" => "Buddha",
+        "khonghucu" | "konghucu" => "Khonghucu",
+        "kepercayaan" | "kepercayaan terhadap tuhan yme" => "Kepercayaan",
+        _ => trimmed,
+    }.to_owned()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -426,6 +441,7 @@ pub struct Student {
     pub name: String,
     /// "L" atau "P".
     pub gender: String,
+    pub religion: String,
     pub class_name: String,
     /// Bebas, mis. "98%" atau "98% (Present)".
     pub attendance: String,
@@ -536,18 +552,21 @@ fn default_subjects() -> Vec<SubjectConfig> {
         SubjectConfig {
             id: "ipa".into(),
             name: "Science (IPA)".into(),
+            religion_indicators: BTreeMap::new(),
             source_key: "IPA".into(),
             indicator: "Applies scientific inquiry to investigate natural phenomena, interprets data accurately, and communicates conclusions clearly.".into(),
         },
         SubjectConfig {
             id: "bindo".into(),
             name: "Language: Bahasa Indonesia".into(),
+            religion_indicators: BTreeMap::new(),
             source_key: "B. INDO".into(),
             indicator: "Reads, understands, and produces a variety of texts in Bahasa Indonesia with accurate structure and language use.".into(),
         },
         SubjectConfig {
             id: "bing".into(),
             name: "Language: English".into(),
+            religion_indicators: BTreeMap::new(),
             source_key: "B. ING".into(),
             indicator: "Communicates ideas in English through reading, writing, listening, and speaking with growing accuracy and confidence.".into(),
         },

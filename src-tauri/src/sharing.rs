@@ -461,7 +461,10 @@ fn join_subjects(file: Vec<SubjectConfig>, local: &Settings, initial: &Settings,
         ],
         &|f, l| {
             let d = initial.subjects.iter().find(|d| d.id == l.id);
-            let replaced = fill(&mut f.name, &l.name, d.map(|d| &d.name)) | fill(&mut f.indicator, &l.indicator, d.map(|d| &d.indicator));
+            let mut replaced = fill(&mut f.name, &l.name, d.map(|d| &d.name)) | fill(&mut f.indicator, &l.indicator, d.map(|d| &d.indicator));
+            for (religion, text) in l.religion_indicators.iter().filter(|(_, t)| !t.trim().is_empty()) {
+                replaced |= fill(f.religion_indicators.entry(religion.clone()).or_default(), text, None);
+            }
             // nilai yang sudah ada di laptop ini tersimpan dengan "Sumber nilai" yang lama
             if used.scores.contains(&key(l)) && !used.scores.contains(&key(f)) && !claimed.contains(&key(l)) {
                 f.source_key = l.source_key.clone();
@@ -635,7 +638,7 @@ mod tests {
     const PNG2: &str = "data:image/png;base64,BBBB";
 
     fn subject(id: &str, name: &str, source: &str, indicator: &str) -> SubjectConfig {
-        SubjectConfig { id: id.into(), name: name.into(), source_key: source.into(), indicator: indicator.into() }
+        SubjectConfig { id: id.into(), name: name.into(), source_key: source.into(), indicator: indicator.into(), ..Default::default() }
     }
 
     fn attribute(id: &str, name: &str, indicator: &str) -> AtlConfig {

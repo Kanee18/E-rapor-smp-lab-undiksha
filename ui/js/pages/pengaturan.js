@@ -5,6 +5,7 @@ import { h, autoGrow, button, confirmBox, debounce, errorText, icon, link, rankM
 import { PHRASE_CATEGORIES } from '../narrative.js';
 import { receiveSettings, shareSettings } from '../share-settings.js';
 import { openSignatureEditor } from '../signature.js';
+import { subjectIndicatorEditor } from '../religion.js';
 import { atlExamplesFor } from '../atl-examples.js';
 
 // Nama nilai kedua. PTS/STS (tengah semester) dan SAS/PAS (akhir semester) disimpan terpisah.
@@ -81,7 +82,8 @@ export async function render(ctx) {
   /** Tabel daftar yang bisa ditambah/hapus/diurutkan; sel bisa langsung diedit. */
   function listEditor(items, columns, { addLabel, make, confirmDelete, fixed = false } = {}) {
     const wrap = h('div', { class: 'sheet' });
-    const cellInput = (item, c) => {
+    const cellInput = (item, c, row) => {
+      if (c.type === 'subjectIndicator') return subjectIndicatorEditor(item, app.data.students, row, markDirty);
       if (c.type === 'readonly') return h('div', { class: 'name', style: { padding: '5px 7px' } }, item[c.key]);
       const common = { placeholder: c.placeholder, 'aria-label': c.label, oninput: (e) => { item[c.key] = c.type === 'number' ? Number(e.target.value) : e.target.value; markDirty(); } };
       if (c.type === 'select') {
@@ -98,15 +100,18 @@ export async function render(ctx) {
       wrap.replaceChildren(
         h('table', { class: 'ledger edit' },
           h('thead', {}, h('tr', {}, columns.map((c) => h('th', { style: c.width ? { width: c.width } : {} }, c.label)), fixed ? null : h('th', {}, ''))),
-          h('tbody', {}, items.map((item, i) => h('tr', {},
-            columns.map((c) => h('td', {}, cellInput(item, c))),
-            fixed ? null : h('td', { class: 'tight' },
+          h('tbody', {}, items.map((item, i) => {
+            const row = h('tr');
+            row.append(...columns.map((c) => h('td', {}, cellInput(item, c, row))));
+            if (!fixed) row.append(h('td', { class: 'tight' },
               h('button', { type: 'button', class: 'icon-btn', title: 'Naik', 'aria-label': 'Naik', disabled: i === 0, onclick: () => move(i, -1) }, icon('up')),
               h('button', { type: 'button', class: 'icon-btn', title: 'Turun', 'aria-label': 'Turun', disabled: i === items.length - 1, onclick: () => move(i, 1) }, icon('down')),
               h('button', { type: 'button', class: 'icon-btn', title: 'Hapus', 'aria-label': 'Hapus', onclick: async () => {
                 if (confirmDelete && !(await confirmBox(confirmDelete(item), { ok: 'Hapus', danger: true }))) return;
                 items.splice(i, 1); markDirty(); drawTable();
-              } }, icon('trash'))))))),
+              } }, icon('trash'))));
+            return row;
+          }))),
         addLabel ? h('div', { class: 'add-row' }, link(`+ ${addLabel}`, () => { items.push(make()); markDirty(); drawTable(); })) : '');
     };
     drawTable();
@@ -496,7 +501,7 @@ export async function render(ctx) {
         listEditor(d.subjects, [
           { key: 'name', label: 'Nama di rapor', width: '220px' },
           { key: 'source_key', label: 'Sumber nilai', width: '140px', list: 'score-columns', placeholder: 'otomatis' },
-          { key: 'indicator', label: 'Indikator', type: 'textarea' },
+          { key: 'indicator', label: 'Indikator', type: 'subjectIndicator' },
         ], { addLabel: 'Tambah mapel', make: () => ({ id: newId('m'), name: '', source_key: '', indicator: '' }) }),
         unlisted.length
           ? h('p', { class: 'hint', style: { marginTop: '8px' } }, 'Nilainya sudah diimpor, tetapi mapelnya belum ada di daftar ini: ', h('b', {}, unlisted.join(', ')),

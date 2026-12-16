@@ -328,6 +328,30 @@ mod tests {
     }
 
     #[test]
+    fn report_uses_the_students_religion_and_keeps_individual_overrides() {
+        let mut d = data_with(Student { id: "1".into(), ..Default::default() });
+        let subject = &mut d.settings.subjects[0];
+        subject.name = "Agama".into();
+        subject.indicator = "Indikator umum".into();
+        subject.religion_indicators.insert("Islam".into(), "CP Islam".into());
+        subject.religion_indicators.insert("Hindu".into(), "CP Hindu".into());
+        let id = subject.id.clone();
+
+        for (religion, expected) in [("Islam", "CP Islam"), ("Hindu", "CP Hindu"), ("Kristen", "Indikator umum"), ("", "Indikator umum")] {
+            d.students[0].religion = religion.into();
+            let html = render(&d, &["1".into()], None).unwrap();
+            for cp in ["CP Islam", "CP Hindu", "Indikator umum"] {
+                assert_eq!(html.contains(cp), cp == expected);
+            }
+        }
+        d.students[0].religion = "Hindu".into();
+        d.students[0].subject_notes.insert(id, "CP individual".into());
+        let html = render(&d, &["1".into()], None).unwrap();
+        assert!(html.contains("CP individual"));
+        assert!(!html.contains("CP Hindu"));
+    }
+
+    #[test]
     fn identity_box_follows_settings() {
         use crate::model::InfoField;
         let s = Student {

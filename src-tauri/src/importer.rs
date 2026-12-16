@@ -201,6 +201,7 @@ pub struct StudentRow {
     pub nis: String,
     pub nisn: String,
     pub gender: String,
+    pub religion: String,
     pub class_name: String,
     /// Isi kolom Rombel kalau BERBEDA dengan judul kelas di file (judul kelas yang dipakai).
     pub rombel_conflict: Option<String>,
@@ -213,6 +214,7 @@ struct StudentCols {
     nis: Option<usize>,
     nisn: Option<usize>,
     gender: Option<usize>,
+    religion: Option<usize>,
     class: Option<usize>,
 }
 
@@ -231,6 +233,7 @@ fn find_student_header(grid: &Grid) -> Option<(usize, StudentCols)> {
             name,
             nis,
             nisn,
+            religion: find(&["AGAMA", "RELIGION", "AGAMA KEPERCAYAAN"]),
             gender: find(&["JK", "L P", "JENIS KELAMIN"]),
             class: find(&["ROMBEL SAAT INI", "ROMBEL", "KELAS"]),
         };
@@ -290,6 +293,7 @@ pub fn parse_students(grid: &Grid) -> Result<Vec<StudentRow>, String> {
             nis,
             nisn,
             gender,
+            religion: cols.religion.map(|c| crate::model::normalize_religion(&cell_text(cell(grid, r, c)))).unwrap_or_default(),
             class_name,
             rombel_conflict,
             order,
@@ -592,6 +596,9 @@ pub fn apply_students(data: &mut AppData, rows: Vec<StudentRow>, classes: &[Stri
                 if !row.nisn.is_empty() {
                     s.nisn = row.nisn;
                 }
+                if !row.religion.is_empty() {
+                    s.religion = row.religion;
+                }
                 if !row.gender.is_empty() {
                     s.gender = row.gender;
                 }
@@ -608,6 +615,7 @@ pub fn apply_students(data: &mut AppData, rows: Vec<StudentRow>, classes: &[Stri
                     nisn: row.nisn,
                     name: row.name,
                     gender: row.gender,
+                    religion: row.religion,
                     class_name: row.class_name,
                     ..Default::default()
                 });
@@ -1496,6 +1504,7 @@ mod tests {
             nisn: String::new(),
             gender: "P".into(),
             class_name: "I-C".into(),
+            religion: String::new(),
             rombel_conflict: None,
             order: 1,
         };
@@ -1518,6 +1527,7 @@ mod tests {
             nisn: String::new(),
             gender: String::new(),
             class_name: "I-C".into(),
+            religion: String::new(),
             rombel_conflict: None,
             order,
         };

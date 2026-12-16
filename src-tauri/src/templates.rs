@@ -276,14 +276,14 @@ fn layout(data: &AppData, req: &TemplateRequest) -> Layout {
             title: "TEMPLATE DATA SISWA · E-RAPORT",
             field: None,
             notes: lines(&["Isi satu baris untuk satu siswa. Urutan baris = nomor absen. Petunjuk lengkap ada di sheet \"Petunjuk\"."]),
-            cols: vec![("L/P".into(), 7.0)],
+            cols: vec![("L/P".into(), 7.0), ("Agama".into(), 17.0)],
             boxes: vec![],
             guide_title: "Cara mengisi template data siswa",
             guide: with(lines(&[
                 "1. Nama Siswa: nama lengkap sesuai Dapodik. Wajib diisi.",
                 "2. NIS dan NISN: isi minimal salah satu. Kolomnya berformat teks, jadi angka nol di depan NISN tidak hilang.",
                 "3. Kelas: nama kelas siswa. Satu file boleh berisi beberapa kelas.",
-                "4. L/P: L untuk laki-laki, P untuk perempuan.",
+                "4. Isi L/P dan agama siswa. Agama digunakan untuk memilih CP mapel Agama di rapor.",
                 "5. Masukkan ke aplikasi: Data siswa → Impor dari Excel → pilih file ini → periksa → Impor.",
                 "",
                 "Contoh satu baris:   1  |  Adi Putra Wijaya  |  7001  |  0098765401  |  IX-1  |  L",
@@ -644,10 +644,13 @@ mod tests {
         set(&mut g, r, 3, s("0098765401"));
         set(&mut g, r, 4, s("VII-2"));
         set(&mut g, r, 5, s("P"));
+        set(&mut g, r, 6, s(" protestan "));
         set(&mut g, r + 1, 1, s("Eko Saputra"));
         set(&mut g, r + 1, 2, s("7002"));
         set(&mut g, r + 1, 4, s("VII-2"));
         let rows = crate::importer::parse_students(&g).unwrap();
+        assert_eq!(rows[0].religion, "Kristen");
+        assert!(rows[1].religion.is_empty());
         let got: Vec<_> = rows.iter().map(|x| (x.name.as_str(), x.nis.as_str(), x.nisn.as_str(), x.gender.as_str(), x.class_name.as_str())).collect();
         assert_eq!(got, [("Dewi Anggraini", "", "0098765401", "P", "VII-2"), ("Eko Saputra", "7002", "", "", "VII-2")]);
         let _ = std::fs::remove_file(&p);

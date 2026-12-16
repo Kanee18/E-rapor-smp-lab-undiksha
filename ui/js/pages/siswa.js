@@ -1,4 +1,5 @@
 // Data siswa: buat daftar kelas langsung di aplikasi, impor dari Excel, ekspor ke Excel, tambah/ubah/hapus siswa.
+import { religionList } from '../religion.js';
 import { api } from '../api.js';
 import { h, avatar, button, menuButton, levelOfClass, swapIn, classTabs, confirmBox, emptyState, errorText, link, openModal, searchBox, toast, toolbar } from '../dom.js';
 import { importWizard } from '../import-wizard.js';
@@ -7,7 +8,7 @@ import { templateModal } from '../template-modal.js';
 
 export async function render(ctx) {
   const { app, content, actions, setTitle } = ctx;
-  setTitle('Data siswa', 'Isi langsung di aplikasi, atau impor dari Dapodik / daftar siswa Excel (SD, SMP, SMA). Yang disimpan hanya nama, NIS, NISN, jenis kelamin, dan kelas.');
+  setTitle('Data siswa', 'Isi langsung di aplikasi, atau impor dari Dapodik / daftar siswa Excel (SD, SMP, SMA). Yang disimpan hanya nama, NIS, NISN, jenis kelamin, agama, dan kelas.');
   const rerender = async () => { await app.reload(); content.replaceChildren(); actions.replaceChildren(); await render(ctx); };
   // Lembar kelas (seperti Excel) dibuka di halaman ini, bukan pop-up. `null` = kelas baru.
   const openRoster = (cls) => { app.siswaSheet = { cls }; rerender(); };
@@ -29,7 +30,7 @@ export async function render(ctx) {
 
   if (!app.data.students.length) {
     content.appendChild(emptyState('Belum ada siswa',
-      'Ketik daftar siswa langsung di aplikasi (bisa juga salin-tempel dari Excel), atau impor file ekspor Dapodik / daftar siswa Excel (.xls/.xlsx). Kolom Nama, NIS/NISN, L/P, dan kelas ditebak otomatis.',
+      'Ketik daftar siswa langsung di aplikasi (bisa juga salin-tempel dari Excel), atau impor file ekspor Dapodik / daftar siswa Excel (.xls/.xlsx). Kolom Nama, NIS/NISN, L/P, agama, dan kelas ditebak otomatis.',
       h('div', {},
         h('div', { class: 'row', style: { display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap' } },
           button('Buat daftar siswa', { kind: 'primary', iconName: 'pen', onClick: () => openRoster(null) }),
@@ -57,7 +58,7 @@ export async function render(ctx) {
         || (a.order ?? Infinity) - (b.order ?? Infinity) || a.name.localeCompare(b.name, 'id'));
     tableBox.replaceChildren(list.length
       ? h('table', { class: 'ledger' },
-        h('thead', {}, h('tr', {}, h('th', { class: 'idx' }, 'No'), ['Nama', 'NIS', 'NISN', 'L/P', 'Kelas'].map((t) => h('th', {}, t)), h('th', {}, ''))),
+        h('thead', {}, h('tr', {}, h('th', { class: 'idx' }, 'No'), ['Nama', 'NIS', 'NISN', 'L/P', 'Kelas', 'Agama'].map((t) => h('th', {}, t)), h('th', {}, ''))),
         h('tbody', {}, list.map((s, i) => h('tr', {},
           h('td', { class: 'idx' }, i + 1),
           h('td', { class: 'name' }, h('span', { class: 'who' }, avatar(s.name, 'sm'), s.name)),
@@ -65,6 +66,7 @@ export async function render(ctx) {
           h('td', { class: 'tabular' }, s.nisn || '—'),
           h('td', {}, s.gender || '—'),
           h('td', {}, s.class_name),
+          h('td', {}, s.religion || '—'),
           h('td', { class: 'row-actions' },
             link('Ubah', () => editStudent(app, s, rerender)),
             link('Hapus', async () => {
@@ -111,7 +113,7 @@ async function exportStudents(app, current) {
     title: 'Ekspor data siswa ke Excel',
     wide: classes.length > 6,
     body: h('div', { class: 'stack' },
-      h('p', {}, 'Hasilnya file Excel berisi No, Nama, NIS, NISN, L/P, dan Kelas sesuai urutan absen. File ini bisa dibuka/diedit di Excel dan diimpor lagi lewat ',
+      h('p', {}, 'Hasilnya file Excel berisi No, Nama, NIS, NISN, L/P, Kelas, dan Agama sesuai urutan absen. File ini bisa dibuka/diedit di Excel dan diimpor lagi lewat ',
         h('b', {}, 'Impor dari Excel'), ', misalnya di laptop guru lain.'),
       h('div', { class: 'grid-3' }, classes.map((c) => h('label', { class: 'check' },
         h('input', { type: 'checkbox', checked: chosen.has(c), onchange: (e) => (e.target.checked ? chosen.add(c) : chosen.delete(c)) }),
@@ -138,13 +140,15 @@ async function exportStudents(app, current) {
 }
 
 function editStudent(app, s, onSaved) {
-  const v = { id: s?.id ?? null, name: s?.name ?? '', nis: s?.nis ?? '', nisn: s?.nisn ?? '', gender: s?.gender ?? '', class_name: s?.class_name ?? app.selectedClass ?? '' };
+  const v = { id: s?.id ?? null, name: s?.name ?? '', nis: s?.nis ?? '', nisn: s?.nisn ?? '', gender: s?.gender ?? '', religion: s?.religion ?? '', class_name: s?.class_name ?? app.selectedClass ?? '' };
   const field = (label, key, extra = {}) => h('label', { class: 'field' }, h('span', { class: 'lbl' }, label),
     h('input', { value: v[key], oninput: (e) => (v[key] = e.target.value), ...extra }));
   openModal({
     title: s ? 'Ubah data siswa' : 'Tambah siswa',
     body: h('div', { class: 'stack' },
       field('Nama lengkap', 'name'),
+      field('Agama', 'religion', { list: 'religion-options' }),
+      religionList(app.data.students),
       h('div', { class: 'grid-2' }, field('NIS', 'nis'), field('NISN', 'nisn')),
       h('div', { class: 'grid-2' },
         h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Jenis kelamin'),

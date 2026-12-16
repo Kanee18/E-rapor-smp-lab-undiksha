@@ -41,7 +41,7 @@ dan tab Nilai proyek), opsional dengan daftar siswa sudah tercantum. Kode: `src-
    dihitung dari hari efektif). Tersimpan otomatis, juga saat pindah halaman. Enter = baris berikutnya,
    salin-tempel beberapa baris/kolom dari Excel, urutan baris = nomor absen (geser ↑/↓, Alt+↑/↓). *Kelola kelas → Ekspor ke Excel*
    menyimpan daftar siswa (No, Nama, NIS, NISN, L/P, Kelas) yang bisa diimpor lagi, mis. di laptop
-   guru lain (`src-tauri/src/roster.rs`). Yang disimpan hanya nama, NIS, NISN, jenis kelamin, dan kelas.
+   guru lain (`src-tauri/src/roster.rs`). Yang disimpan hanya nama, NIS, NISN, jenis kelamin, agama, dan kelas. Pada baris mapel Agama, pilih agama di kolom Indikator lalu ketik capaian pembelajarannya. Pilih “Semua siswa” untuk mengisi indikator umum.
 2. **Nilai Mapel**: impor rekap nilai (kolom `NAMA SISWA` + baris `PH`/`PTS`, seperti sheet
    *Data Nilai Kls 7 8,9*). Nama yang disingkat atau salah ketik dicocokkan otomatis
    dan dilaporkan untuk dicek. Nilai juga bisa diedit langsung di tabel.

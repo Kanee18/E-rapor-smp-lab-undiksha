@@ -22,6 +22,7 @@ pub struct StudentMapping {
     pub nis: Option<usize>,
     pub nisn: Option<usize>,
     pub gender: Option<usize>,
+    pub religion: Option<usize>,
     pub class: Option<usize>,
     /// Kelas untuk baris yang tidak punya kolom/judul kelas sendiri (mis. "X-B").
     pub default_class: String,
@@ -318,13 +319,15 @@ pub fn guess_mapping(grid: &Grid, sheet_name: &str, file_stem: &str) -> Option<(
             m.nis.get_or_insert(c);
         } else if matches!(h.as_str(), "L P" | "LP" | "JK" | "J K" | "JENIS KELAMIN" | "KELAMIN" | "GENDER" | "SEX") {
             m.gender.get_or_insert(c);
+        } else if matches!(h.as_str(), "AGAMA" | "RELIGION" | "AGAMA KEPERCAYAAN") {
+            m.religion.get_or_insert(c);
         } else if matches!(h.as_str(), "KELAS" | "KLS" | "ROMBEL" | "ROMBEL SAAT INI" | "ROMBONGAN BELAJAR" | "CLASS") {
             m.class.get_or_insert(c);
         }
     }
 
     // 2. periksa & lengkapi lewat isi kolom
-    let used = |m: &StudentMapping, c: usize| [m.name, m.nis, m.nisn, m.gender, m.class].contains(&Some(c));
+    let used = |m: &StudentMapping, c: usize| [m.name, m.nis, m.nisn, m.gender, m.religion, m.class].contains(&Some(c));
     let prof = |c: usize| profile(grid, &data_rows, c);
     // kolom berjudul NISN tapi isinya bukan 10 digit (mis. judul "NISN / Induk" menaungi dua kolom)
     if let Some(c) = m.nisn {
@@ -403,6 +406,7 @@ pub fn parse_mapped(grid: &Grid, m: &StudentMapping) -> Result<Vec<StudentRow>, 
             name,
             nis: m.nis.map(|c| cell_text(cell(grid, r, c))).unwrap_or_default(),
             nisn: m.nisn.map(|c| format_nisn(cell(grid, r, c))).unwrap_or_default(),
+            religion: m.religion.map(|c| crate::model::normalize_religion(&cell_text(cell(grid, r, c)))).unwrap_or_default(),
             gender: m.gender.map(|c| normalize_gender(&cell_text(cell(grid, r, c)))).unwrap_or_default(),
             class_name,
             rombel_conflict: None,

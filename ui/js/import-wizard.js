@@ -151,7 +151,7 @@ export async function importWizard(kind, onDone, app = null) {
         h('label', { class: 'check small' },
           h('input', { type: 'checkbox', checked: emptyAsZero, onchange: (e) => { emptyAsZero = e.target.checked; } }),
           'Sel S / I / A yang kosong di file dianggap 0 hari (hadir penuh 100%)'))
-      : h('p', { class: 'hint' }, 'Yang diambil hanya nama, NIS, NISN, jenis kelamin, dan kelas. Data pribadi lain (NIK, alamat, data orang tua) tidak disimpan. Nilai dan isian rapor siswa yang sudah ada tidak berubah.');
+      : h('p', { class: 'hint' }, 'Yang diambil hanya nama, NIS, NISN, jenis kelamin, agama, dan kelas. Data pribadi lain (NIK, alamat, data orang tua) tidak disimpan. Nilai dan isian rapor siswa yang sudah ada tidak berubah.');
 
   modal.setBody(h('div', { class: 'stack' },
     h('p', { class: 'hint' }, 'File: ', h('b', {}, path)),
@@ -270,6 +270,7 @@ const FIELDS = [
   ['nisn', 'NISN'],
   ['gender', 'L / P'],
   ['class', 'Kolom kelas'],
+  ['religion', 'Agama'],
 ];
 
 /**
@@ -335,10 +336,10 @@ async function flexibleStudents(modal, path, scans, onDone, preferSheet = null, 
 
     const val = (t) => t || h('span', { class: 'muted' }, '—');
     const table = h('div', { class: 'sheet scroll', style: { maxHeight: '260px' } }, h('table', { class: 'ledger' },
-      h('thead', {}, h('tr', {}, ['Nama', 'NIS', 'NISN', 'L/P', 'Kelas'].map((t) => h('th', {}, t)))),
+      h('thead', {}, h('tr', {}, ['Nama', 'NIS', 'NISN', 'L/P', 'Kelas', 'Agama'].map((t) => h('th', {}, t)))),
       h('tbody', {}, preview.rows.map((r) => h('tr', {},
         h('td', { class: 'name' }, r.name), h('td', { class: 'tabular' }, val(r.nis)), h('td', { class: 'tabular' }, val(r.nisn)),
-        h('td', {}, val(r.gender)), h('td', {}, val(r.class_name)))))));
+        h('td', {}, val(r.gender)), h('td', {}, val(r.class_name)), h('td', {}, val(r.religion)))))));
 
     const classBox = preview.classes.length
       ? h('div', {}, h('div', { class: 'eyebrow', style: { marginBottom: '8px' } }, 'Kelas yang diimpor'),
@@ -358,7 +359,7 @@ async function flexibleStudents(modal, path, scans, onDone, preferSheet = null, 
       preview.warnings.length ? h('div', { class: 'note warn small' }, h('ul', { style: { margin: 0 } }, preview.warnings.map((w) => h('li', {}, w)))) : null,
       levelWarning(preview.classes.map((c) => c.name), app?.level),
       classBox,
-      h('p', { class: 'hint' }, 'Yang disimpan hanya nama, NIS, NISN, jenis kelamin, dan kelas. Siswa yang sudah ada diperbarui (dicocokkan lewat NISN, atau NIS/nama di kelas yang sama); nilai dan isian rapornya tidak berubah.')));
+      h('p', { class: 'hint' }, 'Yang disimpan hanya nama, NIS, NISN, jenis kelamin, agama, dan kelas. Siswa yang sudah ada diperbarui (dicocokkan lewat NISN, atau NIS/nama di kelas yang sama); nilai dan isian rapornya tidak berubah.')));
 
     const missingClass = preview.warnings.some((w) => w.includes('belum punya kelas'));
     modal.setActions([

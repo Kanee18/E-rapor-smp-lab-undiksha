@@ -17,8 +17,8 @@ const EMPTY_BOX = 'Tulis nama mapel';
 const INFO = {
   students: {
     what: 'Untuk membuat daftar siswa. Satu baris = satu siswa; satu file boleh berisi beberapa kelas.',
-    cols: ['L/P'],
-    example: ['L'],
+    cols: ['L/P', 'Agama'],
+    example: ['L', 'Hindu'],
     rules: [
       'Nama Siswa wajib. NIS atau NISN isi minimal salah satu (NISN 10 angka).',
       'Kelas ditulis dengan pola yang sama, mis. I-A, VII-1, X-B. L/P diisi L atau P.',
